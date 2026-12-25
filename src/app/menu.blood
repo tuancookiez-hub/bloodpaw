@@ -1,0 +1,56 @@
+/// The menu of the sign beside the clock. Windows holds up whoever shows a menu until something is chosen, so it gets a thread of its own
+/// and the cat goes on.
+namespace paw
+
+/// What was chosen, sent to the main thread: 0 for nothing.
+priv const CHOSEN: u32 = 0x8003u32
+priv const MENU_PANEL: u64 = 1
+priv const MENU_PAUSE: u64 = 2
+priv const MENU_QUIT: u64 = 3
+
+pub shareable extern service Menu {
+    priv fn menu() -> u64 = "CreatePopupMenu";
+    priv fn add(menu: u64, how: u32, id: u64, text: u64) -> i32 = "AppendMenuW";
+    priv fn bold(menu: u64, id: u32, by_place: u32) -> i32 = "SetMenuDefaultItem";
+    priv fn ask(menu: u64, how: u32, x: i32, y: i32, zero: i32, window: u64, area: u64) -> i32 = "TrackPopupMenu";
+    priv fn menu_free(menu: u64) -> i32 = "DestroyMenu";
+    priv fn start(safety: u64, stack: u64, f: std.ffi.CFn<fn(u64) -> u32>, with: u64, how: u32, id: u64) -> u64 = "CreateThread";
+    @c_symbol("paw_menu") priv fn body() -> std.ffi.CFn<fn(u64) -> u32>;
+}
+
+/// Shows it at the pointer. `at` is memory that stays untouched until the answer comes.
+priv fn open_menu(m: u64, at: u64, w: Words, visible: bool, paused: bool) -> bool needs { Menu, Os, Inside, std.Unsafe } {
+    let menu = Menu.menu()
+    let item = m + 1024
+    let _ = put_text(item, 100, if visible { w.panel_hide } else { w.panel_open })
+    let _ = Menu.add(menu, 0u32, MENU_PANEL, item)
+    let _ = put_text(item, 100, if paused { w.resume } else { w.pause })
+    let _ = Menu.add(menu, 0u32, MENU_PAUSE, item)
+    let _ = Menu.add(menu, 0x800u32, 0, 0)
+    let _ = put_text(item, 100, w.quit)
+    let _ = Menu.add(menu, 0u32, MENU_QUIT, item)
+    let _ = Menu.bold(menu, MENU_PANEL.to_u32(), 0u32)
+    let _ = Os.pointer(m)
+    put_long(at, get_long(m))
+    put_long(at + 8, menu)
+    put_long(at + 16, Inside.thread().to_u64())
+    let _ = put_text(at + 32, 60, "BloodPaw")
+    let thread = Menu.start(0, 0, Menu.body(), at, 0u32, 0)
+    if thread == 0 { let _ = Menu.menu_free(menu); return false }
+    let _ = Os.close_handle(thread)
+    true
+}
+@c_fn("paw_menu")
+pub fn menu_thread(at: u64) -> u32 {
+    provide { std.Unsafe } { provide { Menu, Os, Inside } {
+        let menu = get_long(at + 8)
+        // The menu goes away on a click elsewhere only when its window is the one in front.
+        let window = Os.window(0x80u32, at + 32, at + 32, 0x80000000u32, 0i32, 0i32, 0i32, 0i32, 0, 0, Os.module(0), 0)
+        let _ = Os.to_front(window)
+        let n = Menu.ask(menu, 0x1A2u32, get_i(at), get_i(at + 4), 0i32, window, 0)
+        let _ = Os.destroy(window)
+        let _ = Menu.menu_free(menu)
+        let _ = Inside.tell(get(at + 16), CHOSEN, n.to_u32().to_u64(), 0i64)
+        0u32
+    } }
+}

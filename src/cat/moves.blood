@@ -1,0 +1,179 @@
+/// Resting and walking. Every foot stands still on the ground for a while and then swings, so the step follows the distance and not a clock.
+namespace paw
+
+priv fn idle(time: f64) -> Posture {
+    let t = fraction(time * 0.25)
+    let (wave, breath) = (sn(t), 0.5 - 0.5 * cs(t * 2.0))
+    let p = Posture.stand()
+    p.hips.x = 0.85 * wave
+    p.chest.x = 0.85 * wave
+    p.hips.y = p.hips.y + 0.65 * breath
+    p.chest.y = p.chest.y + 1.15 * breath
+    p.scale = 1.0 + 0.016 * breath
+    let glance = hold(t, 0.38, 0.58, 0.64, 0.84)
+    p.head = v(1.1 * wave, 53.75 - 0.82 * cs(2.0 * t - 0.09), 23.2 + 0.35 * breath)
+    p.look = v(0.13 * glance, 0.025 * sn(t * 2.0 - 0.15), 0.095 * glance)
+    p.open = 1.0 - hold(t, 0.265, 0.293, 0.311, 0.35)
+    p.ear_l = 0.20 * bump(t, 0.596, 0.052) - 0.08 * bump(t, 0.648, 0.043) + 0.04 * breath
+    p.spread_l = 1.7 * p.ear_l
+    p.ear_r = 0.18 * bump(t, 0.66, 0.05) + 0.04 * breath
+    p.spread_r = 1.45 * p.ear_r
+    p.tail(0.90, 0.28 * wave, 0.96 - 0.16 * cs(t * 2.0 + 0.07), 0.58 * sn(t - 0.14))
+    p.ripple = 0.08
+    p.wave = TAU * t
+    p.tilt_tip = 0.22 * sn(t - 0.22)
+    p
+}
+priv fn sit(time: f64, busy: bool) -> Posture {
+    let t = fraction(time / (if busy { 3.2 } else { 4.0 }))
+    let (w, breath) = (sn(t), 0.5 - 0.5 * cs(2.0 * t))
+    let p = Posture.stand()
+    p.hips = v(0.0, 14.0, -6.0)
+    p.chest = v(0.0, 33.1 + breath * 1.05, 3.5)
+    p.scale = 1.0 + 0.014 * breath
+    p.head = v(0.6 * w, 63.2 - 0.75 * cs(2.0 * t - 0.09), 12.2)
+    p.look = v(0.471, -0.035 + 0.025 * breath, 0.15 + (if busy { 0.17 } else { 0.075 }) * w)
+    p.fl = v(7.5, 0.0, 18.0)
+    p.fr = v(-7.5, 0.0, 18.0)
+    p.bl = v(16.0, 0.0, 8.0)
+    p.br = v(-16.0, 0.0, 8.0)
+    p.tail(0.03, 2.35 + 0.09 * w, 0.25 * bump(t, 0.55, 0.135), -2.1 + 0.34 * sn(t - 0.10))
+    p.tilt_tip = 0.28 * sn(t - 0.25)
+    p.open = 1.0 - hold(t, 0.366, 0.392, 0.411, 0.448)
+    if busy { p.ears(0.11 * w, 0.12 * w); p.spinner = 1.0 }
+    p
+}
+priv fn asleep(time: f64) -> Posture {
+    let p = Posture.stand()
+    let t = fraction(time / 3.6)
+    let breath = 0.5 - 0.5 * cs(t)
+    p.hips = v(6.0, 12.0 + 1.25 * breath, -15.0)
+    p.chest = v(-2.0, 12.0 + 1.55 * breath, 5.0)
+    p.head = v(4.0, 14.32 - 0.48 * cs(t - 0.10), 22.0)
+    p.look = v(0.91, 0.17 + 0.03 * breath, 0.244)
+    p.fl = v(13.0, 0.0, 9.0)
+    p.fr = v(-4.0, 0.0, 16.0)
+    p.bl = v(17.0, 0.0, 1.0)
+    p.br = v(-9.0, 0.0, -10.0)
+    p.curl_fl = 1.0
+    p.curl_fr = 1.0
+    p.curl_bl = 0.6
+    p.curl_br = 0.6
+    p.scale = 1.0 + 0.038 * breath
+    p.tail(-0.174, 1.47, 0.0, 2.44 + 0.12 * breath)
+    // The ear twitches in a dream, once with every breath.
+    let dream = 0.24 * bump(t, 0.72, 0.042) - 0.09 * bump(t, 0.77, 0.035)
+    p.ears(0.14, 0.07)
+    p.ear_l = p.ear_l + dream
+    p.spread_l = 0.1 + dream * 0.8
+    p.open = 0.0
+    p.snooze = 1.0
+    p
+}
+/// Lying down: first the hips, then the front feet go forward before the shoulders sink, and at last the paws fold under the cheek.
+priv fn settle(t: f64) -> Posture {
+    let p = idle(0.0).mix_tail(sit(0.0, false), fade(t, 0.005, 0.26), fade(t, 0.055, 0.302))
+    if t < 0.28 {
+        p.look.z = p.look.z + 0.03 * lift(t / 0.28)
+        p.look.y = p.look.y + 0.095 * fade(t, 0.02, 0.25)
+        p.bl.y = 6.8 * lift(t / 0.255)
+        p.br.y = p.bl.y
+        return p
+    }
+    let (lower, tuck, chin) = (fade(t, 0.373, 0.567), fade(t, 0.59, 0.79), fade(t, 0.764, 0.92))
+    let crouch = sit(0.0, false)
+    crouch.hips = v(0.0, 11.0, -11.55)
+    crouch.chest = v(0.0, 12.0, 6.0)
+    crouch.head = v(0.0, 32.0, 16.0)
+    crouch.look = v(0.14, 0.10, 0.15)
+    crouch.fl = v(8.0, 0.0, 24.0)
+    crouch.fr = v(-8.0, 0.0, 24.0)
+    crouch.bl = v(14.0, 0.0, -5.0)
+    crouch.br = v(-14.0, 0.0, -5.0)
+    let bed = asleep(0.0)
+    p = p.mix(crouch, lower)
+    p.hips.z = lerp(-6.0, -15.0, fade(t, 0.35, 0.8))
+    p.fl.y = 2.4 * bump(t, 0.43, 0.05)
+    p.fr.y = 2.4 * bump(t, 0.506, 0.055)
+    p.look.y = 0.05 + 0.05 * lower
+    p.ear_l = 0.14 * lower
+    p.ear_r = 0.14 * lower
+    p = p.mix(bed, tuck)
+    p.hips.y = p.hips.y + bump(t, 0.78, 0.115)
+    p.chest.y = p.chest.y + bump(t, 0.78, 0.115)
+    p.hips.x = 6.0 * fade(t, 0.61, 0.81)
+    p.head.x = 5.0 * tuck - chin
+    p.head.y = 62.5 - 1.1 * fade(t, 0.28, 0.365) - 29.4 * fade(t, 0.36, 0.61) - 9.0 * fade(t, 0.58, 0.8) - 9.4 * fade(t, 0.78, 0.895) + 0.45 * fade(t, 0.89, 0.94)
+    p.head.z = 12.0 + 4.0 * fade(t, 0.38, 0.6) + 5.0 * fade(t, 0.58, 0.815) + chin
+    p.look = v(0.47 - 0.33 * fade(t, 0.38, 0.594) + 0.77 * fade(t, 0.605, 0.913), 0.05 + 0.05 * lower - 0.07 * tuck + 0.14 * chin, 0.15 - 0.06 * tuck + 0.15 * chin)
+    p.fl = v(7.5, p.fl.y, 18.0 + lower * 6.0).mix(v(13.0, 0.0, 19.0), tuck)
+    p.fl.z = p.fl.z - 10.0 * fade(t, 0.77, 0.905)
+    p.fr = v(-7.5, p.fr.y, 18.0 + lower * 6.0).mix(bed.fr, fade(t, 0.59, 0.81))
+    p.tail(-0.174 * fade(t, 0.63, 0.82), 2.35 - 0.88 * fade(t, 0.415, 0.82), 0.0, -2.1 + 4.54 * fade(t, 0.40, 0.946))
+    p.open = limit(1.0 - 0.3 * bump(t, 0.365, 0.045) - 0.26 * fade(t, 0.43, 0.6) - 0.72 * fade(t, 0.58, 0.815))
+    p.snooze = 0.0
+    p.scale = 1.0 - 0.055 * bump(t, 0.892, 0.05)
+    p
+}
+
+priv fn stride(run: bool, phase: f64, distance: f64) -> Posture {
+    let t = fraction(phase)
+    let p = Posture.stand()
+    if run {
+        // The back bends on landing and stretches in the air; the ears flap behind and the tail flows.
+        let (arch, bob) = (cs(t - 0.36), 2.3 * cs(2.0 * t + 0.26))
+        p.hips = v(0.0, 28.0 + 4.8 * cs(t + 0.14) + bob, -16.0 - 5.2 * arch)
+        p.chest = v(0.0, 29.0 + 4.3 * cs(t - 0.3) + bob, 14.0 + 5.6 * arch)
+        p.head = v(0.0, 49.2 + 2.9 * arch + bob * 0.85, 27.2 + 5.4 * arch)
+        p.scale = 1.0 + 0.048 * cs(t - 0.30)
+        p.look.y = 0.122 + 0.125 * cs(t + 0.04)
+        p.tail(0.52 + 0.22 * cs(t - 0.18), 0.12 * sn(t), 0.62 + 0.36 * cs(t - 0.42), 0.30 * sn(t - 0.16))
+        p.ripple = 0.36
+        p.wave = -TAU * t
+        p.tilt_tip = 0.32 * sn(t - 0.25)
+        let lag = 0.15 + 0.14 * cs(t - 0.08)
+        p.ear_l = lag
+        p.ear_r = lag + 0.03 * sn(t)
+        p.spread_l = 0.11 + 0.08 * sn(t - 0.06)
+        p.spread_r = p.spread_l
+    } else {
+        let (back, lead) = (sn(t - 0.06), -cs(t - 0.06))
+        p.hips = v(1.9 * back, 27.4 + 1.55 * cs(t * 2.0 + 0.38), -16.5)
+        p.chest = v(1.65 * lead, 29.1 + 1.5 * cs(t * 2.0 - 0.12), 14.0)
+        p.head = v(-1.1 * cs(t - 0.12), 52.1 + 1.35 * cs(t * 2.0 - 0.28), 24.6 + 0.9 * cs(t * 2.0 - 0.3))
+        p.scale = 1.0 + 0.018 * cs(t * 2.0 - 0.15)
+        p.hip_tilt = 0.13 * back
+        p.chest_tilt = 0.105 * lead
+        p.look = v(0.0, 0.052 + 0.048 * cs(t * 2.0 - 0.22), 0.048 * cs(t - 0.08))
+        p.tail(0.86 + 0.09 * cs(t * 2.0 + 0.2), 0.24 * sn(t - 0.20), 1.06 + 0.18 * cs(t * 2.0 - 0.05), -0.56 * sn(t + 0.07))
+        p.ripple = 0.14
+        p.wave = -TAU * t
+        p.tilt_tip = 0.24 * sn(t - 0.15)
+        let bob = 0.055 * cs(t * 2.0 - 0.38)
+        p.ear_l = p.ear_l + bob
+        p.ear_r = p.ear_r + bob
+    }
+    for i in 0..4u64 {
+        let (at, curl) = foot_step(run, t, i, distance)
+        p.put(i, at)
+        p.put_curl(i, curl)
+    }
+    p
+}
+/// Where foot `leg` is, and how far its toes are curled.
+priv fn foot_step(run: bool, t: f64, leg: u64, distance: f64) -> (V, f64) {
+    let front = leg < 2
+    let late = if run { if leg == 0 { 0.51 } else if leg == 1 { 0.43 } else if leg == 2 { 0.0 } else { 0.07 } } else if leg == 0 { 0.25 } else if leg == 1 { 0.75 } else if leg == 2 { 0.0 } else { 0.5 }
+    let phase = fraction(t - late)
+    let duty = if run { 0.27 } else { 0.62 }
+    let swing = limit((phase - duty) / (1.0 - duty))
+    let center = if run { if front { 22.0 } else { -16.0 } } else if front { 17.0 } else { -17.0 }
+    let z = center + distance * (duty * 0.5 - phase + smooth(swing))
+    let width = if run { if front { 7.5 } else { 9.0 } } else { 8.6 - 1.4 * lift(swing) }
+    // The toes leave the ground quickly and uncurl before they land.
+    let height = if run { if front { 13.0 } else { 12.0 } } else if front { 10.5 } else { 9.0 }
+    let amount = lift(swing)
+    let y = height * amount * (1.39 - 0.8 * swing)
+    let curl = (if run { 0.9 } else { 0.8 }) * limit(amount * amount * (1.96 - 2.13 * swing) + 0.39 * amount * (1.0 - swing))
+    (v((if leg % 2 == 0 { 1.0 } else { -1.0 }) * width, y, z), curl)
+}

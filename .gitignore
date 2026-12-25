@@ -1,0 +1,11 @@
+.blood/
+*.exe
+*.pdb
+*.lib
+*.exp
+dist/
+__pycache__/
+# Try-outs, sketches and the scripts that made the sounds and the icon.
+design/
+tools/
+assets/paw.res

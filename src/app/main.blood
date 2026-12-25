@@ -1,0 +1,397 @@
+/// BloodPaw: a cat that runs after the pointer. It is PawCursor by miniongk (C#, MIT), rewritten in Blood.
+namespace paw
+
+priv const SIZES: [f64; 3] = [0.7, 1.16, 1.54]
+priv const HELP: str = "BloodPaw [option]
+  (nothing)                  start, or end the copy that is running
+  --test [folder]            check every movement without showing it; pictures go to the folder
+  --panel folder             pictures of the panel in every language
+  --finish assets out.exe    a copy of this program with its icon and sounds, as an app without a console"
+
+priv struct Desk {
+    kit: Kit, m: u64, window: u64, quit: u64, rate: f64, home: str, choice: Choice, sounds: Sounds, studio: Studio
+    cat: Kitten, canvas: Canvas, sheet: Sheet, picture: u64, side: i32, scale: f64, monitor: u64, count: u64
+    left: f64, top: f64, width: f64, height: f64
+    shown: bool, ready: bool, last: f64, raise: f64, buttons: i32, anchor_x: i32, anchor_y: i32, dragging: bool, wheel: i32, key: i32, key_at: f64
+    // While the menu beside the clock is open.
+    asking: bool
+    // Places hit since the last picture, and which keys are held, so that a held key counts once.
+    keys: u32, held: Vec<bool>
+    // Whether the cat has eaten the pointer, so that Windows must not show it.
+    eaten: bool
+    demo: Act, unit: f64, hidden: f64, preview: i32, preview_at: f64, reborn: u32, wait_pointer: u64, start_pointer: u64, done: bool
+}
+
+pub fn main() -> u8 {
+    provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Os, Gdi, Menu, Inside } {
+        let args = std.os.args()
+        let m = Os.memory(8192)
+        let what = if args.len() > 0 { args[0].clone() } else { "" }
+        if what == "--test" { return if test_run(m, if args.len() > 1 { args[1].clone() } else { "" }) { 0u8 } else { 1u8 } }
+        if what == "--panel" && args.len() == 2 { test_panel(m, args[1]); return 0u8 }
+        if what == "--finish" && args.len() == 3 { return if finish(m, args[1], args[2]) { 0u8 } else { 1u8 } }
+        if what != "" { std.sys.Stdio.eprintln(HELP); return 0u8 }
+        let _ = Os.aware(-4i64)
+        let _ = put_text(m, 100, "Local\\BloodPaw.Desktop.Exit")
+        let quit = Os.event(0, 0i32, 0i32, m)
+        // Started a second time: the first copy ends.
+        if Os.error() == 183u32 { let _ = Os.event_set(quit); return 0u8 }
+        let d = open_desk(m, quit, "${std.sys.Env.var("LOCALAPPDATA") ?? ""}")
+        while !d.done { turn(mut d) }
+        close_desk(mut d)
+        0u8
+    } }
+}
+priv fn seconds(d: Desk) -> f64 needs { Os, std.Unsafe } { let _ = Os.ticks(d.m); get_long(d.m).to_f64() / d.rate }
+
+priv fn open_desk(m: u64, quit: u64, folder: str) -> Desk needs { Gdi, Os, std.Unsafe } {
+    let _ = Os.tick_rate(m)
+    let rate = get_long(m).to_f64()
+    let kit = Kit.open(m)
+    let module = Os.module(0)
+    let name = m + 2048
+    let _ = put_text(name, 60, "BloodPaw")
+    wipe(m, 80)
+    put(m, 80u32)
+    put_long(m + 8, Os.procedure().raw())
+    put_long(m + 24, module)
+    put_long(m + 32, Os.picture(module, 1, 1u32, 32i32, 32i32, 0x8000u32))
+    put_long(m + 64, name)
+    let _ = Os.class(m)
+    // The cat: on top, see-through, never touched by a click and not in Alt+Tab.
+    let window = Os.window(0x080800A8u32, name, name, 0x80000000u32, -20000i32, -20000i32, 1i32, 1i32, 0, 0, module, 0)
+    let _ = put_text(m + 1024, 60, "BloodPaw Studio")
+    let panel = Os.window(0x88u32, name, m + 1024, 0x80000000u32, 0i32, 0i32, 1i32, 1i32, 0, 0, module, 0)
+    let home = "$folder\\BloodPaw"
+    let (choice, first) = read_choice(m, home)
+    // The first time it takes over what was chosen in the original.
+    let moved = false
+    if first {
+        let (old, none) = read_choice(m, "$folder\\PawCursor")
+        if !none { choice = old; first = false; moved = true }
+    }
+    let d = Desk {
+        kit, m, window, quit, rate, home: home.clone(), choice, sounds: Sounds.open(false), studio: Studio.new(panel, kit)
+        cat: Kitten.new(), canvas: Canvas.new(kit, 2i64), sheet: NO_SHEET, picture: 0, side: 0i32, scale: 1.0, monitor: 0, count: 0
+        left: 0.0, top: 0.0, width: 1.0, height: 1.0, shown: false, ready: false, last: 0.0, raise: 0.0, buttons: 0i32, anchor_x: 0i32, anchor_y: 0i32, dragging: false, wheel: 0i32, key: 0i32, key_at: -1.0
+        asking: false, eaten: false, keys: 0u32, held: Vec.filled<bool>(256, false), demo: .None, unit: 0.0, hidden: 0.0, preview: 0i32, preview_at: 0.0, reborn: 0u32, wait_pointer: Os.pointer_load(0, 32514), start_pointer: Os.pointer_load(0, 32650), done: false
+    }
+    d.sounds.set(LEVELS[choice.volume])
+    let _ = put_text(m, 60, "TaskbarCreated")
+    d.reborn = Os.message_name(m)
+    // The wheel, also while another program has the keyboard.
+    put(m, 0x20001u32)
+    put(m + 4, 0x100u32)
+    put_long(m + 8, window)
+    let _ = Os.raw_ask(m, 1u32, 16u32)
+    hear_keys(d)
+    let _ = Os.hotkey(window, 1i32, 1u32, 0x50u32)
+    tray(d, 0u32)
+    if first || moved { save_choice(d) }
+    if first { toggle(mut d) }
+    d
+}
+priv fn close_desk(mut d: Desk) needs { Gdi, Os, std.Unsafe } {
+    eat_pointer(mut d, false); d.sounds.stop(); d.sounds.keys(0u32, false)
+    tray(d, 2u32)
+    let _ = Os.hotkey_free(d.window, 1i32)
+    let _ = Os.destroy(d.studio.window)
+    let _ = Os.destroy(d.window)
+}
+/// The sign beside the clock: 0 puts it there, 1 changes its words, 2 takes it away.
+priv fn tray(d: Desk, how: u32) needs { Os, std.Unsafe } {
+    let m = d.m
+    wipe(m, 976)
+    put(m, 976u32)
+    put_long(m + 8, d.window)
+    put(m + 16, 1u32)
+    put(m + 20, 7u32)
+    put(m + 24, TRAY)
+    put_long(m + 32, Os.picture(Os.module(0), 1, 1u32, Os.metric(49i32), Os.metric(50i32), 0x8000u32))
+    let _ = put_text(m + 40, 127, words(d.choice.language).tray_text)
+    let _ = Os.tray(how, m)
+}
+
+/// Seven numbers in a line: coat, size, volume, yarn, language, pace (from 1) and whether it types along. The original writes the first five. True when there were none yet.
+priv fn read_choice(m: u64, home: str) -> (Choice, bool) needs { Os, std.Unsafe } {
+    let c = Choice { language: language_of(Os.language().to_u32()) }
+    let text = read_file(m, "$home\\settings.txt")
+    let first = text.len() == 0
+    let old = first
+    if first { text = read_file(m, "$home\\options-independent.txt") }
+    if text.len() == 0 { text = read_file(m, "$home\\options.txt") }
+    let n: Vec<u64> = []
+    for part in (std.text.from_utf8(text) ?? "").trim().split(",") { n.push(std.text.parse_u64(part.trim()) ?? 999) }
+    if n.len() < 4 || n[1] >= 3 { return (c, first) }
+    for i in 0..5u64 {
+        if LEVELS[i].to_u64() == n[2] {
+            c.coat = if n[0] < COATS { n[0] } else { BLOOD }
+            c.size = n[1]
+            c.volume = i
+            c.yarn = n[3] != 0
+            if n.len() >= 6 { if n[5] >= 1 && n[5] <= PACES { c.pace = n[5] - 1 } }
+            if n.len() >= 7 { c.blood = n[6] != 0 }
+            if !old && n.len() >= 5 && n[4] < LANGUAGES { c.language = n[4] }
+        }
+    }
+    (c, first)
+}
+priv fn save_choice(d: Desk) needs { Os, std.Unsafe } {
+    let _ = put_text(d.m + 1024, 1000, d.home)
+    let _ = Os.folder(d.m + 1024, 0)
+    let c = d.choice
+    let yarn = if c.yarn { 1 } else { 0u64 }
+    let _ = write_file(d.m, "${d.home}\\settings.txt", std.bytes.of_str("${c.coat},${c.size},${LEVELS[c.volume]},$yarn,${c.language},${c.pace + 1},${if c.blood { 1 } else { 0u64 }}"))
+}
+
+priv fn toggle(mut d: Desk) needs { Os, std.Unsafe } { if d.studio.visible { d.studio.hide() } else { let now = seconds(d); d.studio.open(d.m, now) } }
+priv fn chosen(mut d: Desk, part: Part, n: u64) needs { Os, std.Unsafe } {
+    let before = d.choice
+    if part == .Hide { d.studio.hide() }
+    else if part == .Quit { d.done = true }
+    else if part == .Pause {
+        d.choice.paused = !d.choice.paused
+        d.ready = false
+        if d.choice.paused { d.preview = 0i32; d.wheel = 0i32; hide_cat(mut d) }
+    }
+    else if part == .Coat { d.choice.coat = n }
+    else if part == .Chance { d.choice.coat = (before.coat + 1 + (seconds(d) * 1000.0).to_u64() % (COATS - 1)) % COATS }
+    else if part == .Size { d.choice.size = n; d.count = 0 }
+    else if part == .Volume {
+        d.choice.volume = n
+        d.sounds.set(LEVELS[n])
+        if !before.paused && n != 0 { d.demo = .Meow }
+    }
+    else if part == .Pace { d.choice.pace = n }
+    else if part == .Blood { d.choice.blood = !before.blood; hear_keys(d) }
+    else if part == .Yarn { d.choice.yarn = !before.yarn }
+    else if part == .Language { d.choice.language = n; tray(d, 1u32) }
+    else if (part == .Quick || part == .Play) && !before.paused {
+        if PLAYS[n] == .Swats { d.preview = 1i32; d.preview_at = seconds(d) + 0.35 } else { d.demo = PLAYS[n] }
+    }
+    else { return }
+    if part != .Hide && part != .Quit && part != .Pause && part != .Quick && part != .Play { save_choice(d) }
+}
+
+/// One round: wait, answer Windows, and draw.
+priv fn turn(mut d: Desk) needs { Gdi, Os, Menu, Inside, std.Unsafe } {
+    // Longer pauses while nobody sees the cat move.
+    let pause = if d.studio.visible { 15.0 } else if d.choice.paused { 160.0 } else if !d.shown { 80.0 } else if d.cat.state == .Sleep { 48.0 } else if (d.cat.state == .Idle || d.cat.state == .Sit) && d.cat.path.seen < 1.0 && d.cat.path.speed < 1.0 { 22.0 } else if d.cat.state == .Type { 20.0 } else { 15.0 }
+    let left = d.last + pause / 1000.0 - seconds(d)
+    if Os.wait(d.quit, bound(std.f64.ceil(left * 1000.0), 0.0, pause).to_u32()) == 0u32 { d.done = true; return }
+    listen(mut d)
+    if d.done { return }
+    let now = seconds(d)
+    if !d.choice.paused { show_cat(mut d, now) } else { d.last = now }
+    if d.studio.visible { d.studio.frame(d.kit, d.choice, now) }
+}
+priv fn listen(mut d: Desk) needs { Os, Menu, Inside, std.Unsafe } {
+    let e = d.m + 512
+    while Os.peek(e, 0, 0u32, 0u32, 1u32) != 0i32 {
+        let (h, kind, w, l) = (get_long(e), get(e + 8), get_long(e + 16), get_long(e + 24).to_i64())
+        if kind == 0xFFu32 { read_wheel(mut d, l) }
+        else if kind == 0x312u32 { toggle(mut d) }
+        else if kind == TRAY && h == 0 {
+            if l == 0x202i64 { toggle(mut d) } else if l == 0x203i64 { d.done = true }
+            else if l == 0x205i64 && !d.asking { d.asking = open_menu(d.m, d.m + 7168, words(d.choice.language), d.studio.visible, d.choice.paused) }
+        }
+        else if kind == CHOSEN {
+            d.asking = false
+            if w == MENU_PANEL { toggle(mut d) }
+            else if w == MENU_PAUSE { chosen(mut d, .Pause, 0); d.studio.stale = true }
+            else if w == MENU_QUIT { d.done = true }
+        }
+        else if kind == TOLD {
+            let code = w.to_u32()
+            if code == d.reborn { tray(d, 0u32) }
+            else if code == 0x16u32 || (code == 0x10u32 && l.to_u64() == d.window) { d.done = true }
+            else if code == 0x10u32 { d.studio.hide() }
+        }
+        else if kind == 0x12u32 { d.done = true }
+        else if h == d.studio.window {
+            let (x, y) = (signed(l) / d.studio.scale, signed(l >> 16) / d.studio.scale)
+            if kind == 0x200u32 { d.studio.moved(d.m, x, y) }
+            else if kind == 0x2A3u32 { d.studio.left() }
+            else if kind == 0x201u32 { d.studio.down(d.m, x, y) }
+            else if kind == 0x202u32 { let (part, n) = d.studio.up(x, y); chosen(mut d, part, n) }
+            else if kind == 0x100u32 && w == 0x1B { d.studio.hide() }
+        }
+        let _ = Os.translate(e)
+        let _ = Os.dispatch(e)
+    }
+}
+priv fn signed(l: i64) -> f64 { let n = l & 0xFFFFi64; if n >= 0x8000i64 { (n - 0x10000i64).to_f64() } else { n.to_f64() } }
+/// Asks Windows for the keyboard, or lets go of it: when it is turned off, no key reaches this program.
+priv fn hear_keys(d: Desk) needs { Os, std.Unsafe } {
+    let m = d.m
+    put(m, 0x60001u32)
+    put(m + 4, if d.choice.blood { 0x100u32 } else { 1u32 })
+    put_long(m + 8, if d.choice.blood { d.window } else { 0 })
+    let _ = Os.raw_ask(m, 1u32, 16u32)
+}
+/// A key becomes a place on the small keyboard, and nothing else of it is kept.
+priv fn read_key(mut d: Desk, out: u64) needs { Os, std.Unsafe } {
+    let (scan, flags, key) = (get_short(out + 24).to_u64(), get_short(out + 26), get_short(out + 30).to_u64())
+    if key >= 255 { return }
+    let again = d.held[key]
+    d.held[key] = flags & 1u16 == 0u16
+    // Arrows and the like, keys that are held, and shortcuts are no typing.
+    if flags & 3u16 != 0u16 || (again && key != 0xE7) || d.choice.paused { return }
+    if down(0x5Bi32) || down(0x5Ci32) || down(0x11i32) != down(0x12i32) { return }
+    let place: u64 = if key == 0xE7 { (scan * 7 + 3) % 30 }
+        else if scan == 0x39 { SPACE }
+        else if scan >= 0x02 && scan <= 0x0B { scan - 0x02 }
+        else if scan >= 0x0C && scan <= 0x0E { 9 }
+        else if scan >= 0x10 && scan <= 0x19 { scan - 0x10 }
+        else if scan == 0x1A || scan == 0x1B { 9 }
+        else if scan == 0x1C || scan == 0x28 || scan == 0x2B { 19 }
+        else if scan >= 0x1E && scan <= 0x27 { scan - 0x1E + 10 }
+        else if scan >= 0x2C && scan <= 0x35 { scan - 0x2C + 20 }
+        else if scan == 0x0F || scan == 0x29 { 0 }
+        else if scan >= 0x47 && scan <= 0x53 { 18 }
+        else { 99 }
+    if place < KEYS { d.keys = d.keys | (1u32 << place.to_u32()) }
+}
+priv fn read_wheel(mut d: Desk, h: i64) needs { Os, std.Unsafe } {
+    let (size, out) = (d.m, d.m + 64)
+    put(size, 64u32)
+    let n = Os.raw_read(h, 0x10000003u32, out, size, 24u32)
+    if n == 0xFFFFFFFFu32 || n < 32u32 { return }
+    if get(out) == 1u32 { read_key(mut d, out); return }
+    if get(out) != 0u32 { return }
+    if get_short(out + 28) & 0x400u16 != 0u16 { d.wheel = d.wheel - signed(get_short(out + 30).to_i64()).to_i32() }
+}
+
+priv fn down(k: i32) -> bool needs { Os } { Os.key(k) < 0i16 }
+/// Hides the real pointer or shows it again. The mouse itself goes on as always. This is what a magnifier does, and Windows ends it with the program.
+priv fn eat_pointer(mut d: Desk, eaten: bool) needs { Os } {
+    if d.eaten == eaten { return }
+    if eaten { if Os.glass_open() != 0i32 { let _ = Os.glass_pointer(0i32); d.eaten = true } }
+    else {
+        let _ = Os.glass_pointer(1i32)
+        let _ = Os.glass_close()
+        // A move by nothing: Windows draws the pointer again only when the mouse moves.
+        Os.mouse_input(1u32, 0i32, 0i32, 0u32, 0)
+        d.eaten = false
+    }
+}
+priv fn hide_cat(mut d: Desk) needs { Os, std.Unsafe } {
+    if d.shown { let _ = Os.show(d.window, 0i32); d.shown = false }
+    d.ready = false
+    eat_pointer(mut d, false); d.sounds.stop(); d.sounds.keys(0u32, false)
+}
+/// Where the pointer is and what the buttons do. `x` and `y` are dots on all screens together.
+priv fn sample(mut d: Desk, now: f64, dt: f64, x: i32, y: i32, pointer: u64) -> Option<Input> needs { Os, std.Unsafe } {
+    let i = Input { time: now, dt, x: x.to_f64(), y: y.to_f64(), width: d.width, height: d.height, unit: 1.0, demo: d.demo, pace: d.choice.pace, grain: d.scale, keys: d.keys, chatty: true }
+    d.keys = 0u32
+    d.demo = .None
+    let buttons = (if down(1i32) { 1i32 } else { 0i32 }) | (if down(2i32) { 2i32 } else { 0i32 }) | (if down(4i32) { 4i32 } else { 0i32 })
+    let edge = buttons & (7i32 ^ d.buttons)
+    d.buttons = buttons
+    if edge & 4i32 != 0i32 && down(0x12i32) { toggle(mut d); d.wheel = 0i32; return .Some(i) }
+    if edge & 1i32 != 0i32 { d.anchor_x = x; d.anchor_y = y }
+    if buttons & 1i32 == 0i32 { d.dragging = false }
+    else if size_of((x - d.anchor_x).to_f64()) + size_of((y - d.anchor_y).to_f64()) > 9.0 * d.scale { d.dragging = true }
+    let s = d.studio
+    let over = s.visible && x >= s.x && y >= s.y && x < s.x + s.front.w && y < s.y + s.front.h
+    if !over && !d.asking {
+        i.press = if edge >= 3i32 { 3i32 } else { edge }
+        i.grab = d.dragging && d.choice.yarn
+        i.scroll = d.wheel
+    }
+    d.wheel = 0i32
+    i.busy = pointer == d.wait_pointer || pointer == d.start_pointer
+    let key = if down(0xAFi32) { 1i32 } else if down(0xAEi32) { -1i32 } else if down(0xADi32) { -2i32 } else { 0i32 }
+    if key != 0i32 && (d.key != key || now - d.key_at > 0.28) { i.volume = key; d.key_at = now }
+    d.key = key
+    if d.preview != 0i32 {
+        if i.press != 0i32 || i.grab || i.scroll != 0i32 || i.volume != 0i32 || i.demo != .None || over { d.preview = 0i32 }
+        else if now >= d.preview_at {
+            i.press = d.preview
+            d.preview = if d.preview == 3i32 { 0i32 } else { d.preview + 1i32 }
+            d.preview_at = now + 0.95
+        }
+    }
+    .Some(i)
+}
+/// Whether the window in front covers a whole screen.
+priv fn screen_filled(m: u64) -> bool needs { Os, std.Unsafe } {
+    let h = Os.front()
+    if h == 0 || Os.window_box(h, m + 128) == 0i32 { return false }
+    put(m + 256, 40u32)
+    let _ = Os.monitor_info(Os.monitor(packed((get_i(m + 128) + get_i(m + 136)) / 2i32, (get_i(m + 132) + get_i(m + 140)) / 2i32), 2u32), m + 256)
+    get_i(m + 128) <= get_i(m + 260) && get_i(m + 132) <= get_i(m + 264) && get_i(m + 136) >= get_i(m + 268) && get_i(m + 140) >= get_i(m + 272)
+}
+priv fn show_cat(mut d: Desk, now: f64) needs { Gdi, Os, std.Unsafe } {
+    let m = d.m
+    wipe(m, 24)
+    put(m, 24u32)
+    let dt = bound(now - d.last, 0.001, 0.06)
+    d.last = now
+    if Os.pointer_info(m) == 0i32 { hide_cat(mut d); return }
+    let gone = get(m + 4) != 1u32
+    let (pointer, x, y) = (get_long(m + 8), get_i(m + 16), get_i(m + 20))
+    // Windows hides the pointer while someone types, and the cat stays then. It goes only for a film or a game that fills the screen.
+    d.hidden = if gone { d.hidden + dt } else { 0.0 }
+    if d.hidden > 1.5 && screen_filled(m) {
+        if d.shown { let _ = Os.show(d.window, 0i32); d.shown = false; eat_pointer(mut d, false); d.sounds.stop(); d.sounds.keys(0u32, false) }
+        return
+    }
+    let .Some(i) = sample(mut d, now, dt, x, y, pointer) else { return }
+    // The screen the cat is on. It walks from one to the next, and only a new start or other screens put it beside the pointer.
+    let fresh = !d.ready
+    let (cx, cy) = if fresh { (x, y) } else { ((d.cat.x + d.left).to_i32(), (d.cat.y + d.top).to_i32()) }
+    let monitor = Os.monitor(packed(cx, cy), 2u32)
+    if fresh || monitor != d.monitor || d.count % 100 == 0 {
+        d.monitor = monitor
+        let (left, top) = (d.left, d.top)
+        d.left = Os.metric(76i32).to_f64()
+        d.top = Os.metric(77i32).to_f64()
+        d.width = Os.metric(78i32).to_f64()
+        d.height = Os.metric(79i32).to_f64()
+        if left != d.left || top != d.top { fresh = true }
+        d.scale = scale_of(m, monitor)
+        resize_cat(mut d)
+    }
+    d.ready = true
+    d.count = d.count + 1
+    let unit = SIZES[d.choice.size] * d.scale
+    if !fresh && unit != d.unit { d.cat.rescale(d.unit / unit) }
+    d.unit = unit
+    i.reset = fresh
+    i.unit = unit
+    i.width = d.width
+    i.height = d.height
+    i.x = i.x - d.left
+    i.y = i.y - d.top
+    d.cat.tick(i)
+    let page = d.kit.page(d.picture)
+    let _ = Gdi.clear(page.g, 0u32)
+    let (ox, oy) = draw_cat(page, mut d.canvas, d.cat, d.choice.coat, d.side.to_f64(), unit, now)
+    page.close()
+    d.sounds.follow(d.cat.state, now, d.choice.coat == RAGDOLL, d.cat.hit, d.cat.voice)
+    d.sounds.bite(d.cat.bite)
+    d.sounds.keys(d.cat.typist.struck, d.cat.typist.form > 0.0)
+    if now > d.raise && !d.studio.visible && !d.asking { let _ = Os.place(d.window, -1i64, 0i32, 0i32, 0i32, 0i32, 0x13u32); d.raise = now + 1.5 }
+    put_long(m, packed((d.left + ox).to_i32(), (d.top + oy).to_i32()))
+    put_long(m + 8, packed(d.side, d.side))
+    put_long(m + 16, 0)
+    put(m + 24, 0x01FF0000u32)
+    let _ = Os.layered(d.window, 0, m, m + 8, d.sheet.dc, m + 16, 0u32, m + 24, 2u32)
+    if !d.shown { let _ = Os.show(d.window, 8i32); d.shown = true }
+    // Only now, when the drawn one is on the screen.
+    eat_pointer(mut d, d.cat.swallowed())
+}
+/// A new picture when the size of the cat or the scale of the screen changed.
+priv fn resize_cat(mut d: Desk) needs { Gdi, Os, std.Unsafe } {
+    let unit = SIZES[d.choice.size] * d.scale
+    let side = least(960.0, std.f64.ceil(216.0 * unit)).to_i32()
+    let n = if unit > 1.85 { 3i64 } else { 2i64 }
+    if n != d.canvas.n { d.canvas.close(); d.canvas = Canvas.new(d.kit, n) }
+    if side == d.side { return }
+    if d.picture != 0 { let _ = Gdi.bitmap_free(d.picture) }
+    d.sheet.close()
+    d.sheet = new_sheet(d.m, side, side)
+    d.picture = d.kit.picture(side.to_u64(), side.to_u64(), d.sheet.pixels)
+    d.side = side
+}

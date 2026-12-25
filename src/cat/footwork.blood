@@ -1,0 +1,133 @@
+/// Paws that carry weight stay where they are on the ground. The pair that is furthest off steps first.
+namespace paw
+
+@derive(Copy)
+priv struct Foot {
+    home: V = V { x: 0.0, y: 0.0, z: 0.0 }, from: V = V { x: 0.0, y: 0.0, z: 0.0 }, to: V = V { x: 0.0, y: 0.0, z: 0.0 }
+    clock: f64 = 0.0, duration: f64 = 0.0, height: f64 = 0.0, planted: bool = false, stepping: bool = false
+}
+pub struct Footwork { legs: Vec<Foot> }
+pub fn Footwork.new() -> Footwork { Footwork { legs: Vec.filled<Foot>(4, Foot {}) } }
+pub fn Footwork.reset(mut f: Footwork) { for i in 0..4u64 { f.legs[i] = Foot {} } }
+
+/// Where in the step to begin, so that the feet are about where they stand now.
+priv fn align_stride(fast: bool, old: Posture) -> f64 {
+    let (best, phase) = (1.0e300f64, 0.0f64)
+    for sample in 0..24u64 {
+        let (t, score) = (sample.to_f64() / 24.0, 0.0f64)
+        for j in 0..4u64 {
+            let (at, _) = foot_step(fast, t, j, if fast { 100.0 } else { 40.0 })
+            let d = at.sub(old.foot(j))
+            score = score + d.z * d.z + 2.0 * d.y * d.y
+        }
+        if score < best { phase = t; best = score }
+    }
+    phase
+}
+
+pub fn Footwork.plant(mut f: Footwork, mut p: Posture, path: Pursuit, dt: f64, swat: i32, stationary: bool, lifted: bool, carry: f64) {
+    let (forward, side) = (ahead(path.yaw + p.yaw), beside(path.yaw + p.yaw))
+    let origin = path.center.add(p.offset)
+    let active: i32 = 0
+    let pace = path.travel.length() + 20.0 * size_of(path.turn_rate)
+    let duration = bound(0.17 - pace * 0.0002, 0.09, 0.17)
+    let quiet = path.speed < 14.0 && size_of(path.turn_rate) < 0.6
+    let strain = [0.0f64, 0.0, 0.0, 0.0]
+    let wanted = [V0, V0, V0, V0]
+    for i in 0..4u64 {
+        let foot = p.foot(i)
+        wanted[i] = origin.add(side.times(foot.x)).add(forward.times(foot.z))
+        let reaching = i < 2 && (carry > 0.02 || swat == 3i32 || swat == i.to_i32() + 1i32)
+        let leg = f.legs[i]
+        if lifted || foot.y > 0.9 || reaching {
+            leg.planted = false
+            leg.stepping = false
+            leg.home = wanted[i]
+            leg.height = 0.0
+            strain[i] = -1.0
+        } else if leg.stepping {
+            leg.clock = leg.clock + dt
+            let u = limit(leg.clock / leg.duration)
+            leg.to = leg.to.mix(wanted[i].add(path.travel.times(duration * 0.53)), fade(u, 0.73, 0.33))
+            leg.home = leg.from.mix(leg.to, smooth(u))
+            foot.y = foot.y + leg.height * std.f64.sin(u * PI)
+            p.put(i, foot)
+            leg.stepping = u < 1.0
+            leg.planted = !leg.stepping
+            if leg.stepping { active = active + 1i32 }
+            strain[i] = -1.0
+        } else {
+            if !leg.planted { leg.home = wanted[i]; leg.planted = true }
+            strain[i] = leg.home.sub(wanted[i]).length()
+        }
+        f.legs[i] = leg
+    }
+    for _ in 0..4u64 {
+        let (index, worst) = (4u64, 0.0f64)
+        for j in 0..4u64 { if strain[j] > worst { index = j; worst = strain[j] } }
+        if index == 4 { break }
+        strain[index] = -1.0
+        let large = worst > 17.0
+        if large || (active < 2i32 && !f.legs[index ^ 1].stepping && worst > (if quiet && stationary { 2.2 } else { 9.0 })) {
+            let leg = f.legs[index]
+            leg.stepping = true
+            leg.clock = 0.0
+            leg.duration = duration * (if large { 0.75 } else { 1.0 })
+            leg.from = leg.home
+            leg.to = wanted[index]
+            leg.height = bound(3.0 + worst * 0.35, 4.0, 9.0)
+            f.legs[index] = leg
+            active = active + 1i32
+        }
+    }
+    for i in 0..4u64 {
+        let delta = f.legs[i].home.sub(wanted[i])
+        let size = delta.length()
+        if size > 16.0 { delta = delta.times(16.0 / size) }
+        let foot = p.foot(i)
+        foot.x = foot.x + delta.dot(side)
+        foot.z = foot.z + delta.dot(forward)
+        p.put(i, foot)
+    }
+}
+
+/// Notices when the pointer is shaken: strokes that turn back, cover ground and stay in one lane. It counts strokes and not messages, so
+/// the number of pictures a second does not matter.
+pub struct Shakes { start: V, last: V, axis: V, since: f64, changed: f64, total: f64, longest: f64, blocked: f64, hard: i32, count: i32, middle: V }
+pub fn Shakes.new() -> Shakes { Shakes { start: V0, last: V0, axis: V0, since: 0.0, changed: 0.0, total: 0.0, longest: 0.0, blocked: 0.0, hard: 0i32, count: 0i32, middle: V0 } }
+pub fn Shakes.clear(mut s: Shakes, at: V, t: f64, pause: f64) { s = Shakes { start: at, last: at, axis: V0, since: t, changed: t, total: 0.0, longest: 0.0, blocked: t + pause, hard: 0i32, count: 0i32, middle: at } }
+/// 1 for a gentle shake, 2 for a wild one.
+pub fn Shakes.push(mut s: Shakes, at: V, t: f64) -> i32 {
+    if t < s.blocked { s.start = at; s.last = at; s.since = t; s.changed = t; return 0i32 }
+    if t - s.changed > 0.35 { s.clear(at, t, 0.0); return 0i32 }
+    let delta = at.sub(s.last)
+    if delta.squared() < 12.0 { return 0i32 }
+    s.changed = t
+    let stroke = s.last.sub(s.start)
+    if s.axis.squared() < 0.5 { s.axis = delta.unit(VX) }
+    let len = stroke.length()
+    if delta.dot(s.axis) < -1.5 && len >= 7.0 {
+        let duration = most(0.01, t - s.since)
+        let speed = len / duration
+        let aligned = delta.unit(s.axis).dot(stroke.unit(s.axis)) < -0.72
+        if !aligned || duration > 0.36 || speed < 40.0 || len > 320.0 { let l = s.last; s.clear(l, t, 0.0) }
+        else {
+            if s.count >= 2i32 && s.longest > 0.0 && (len > s.longest * 1.55 || len < s.longest * 0.33) { s.count = 0i32; s.hard = 0i32; s.total = 0.0 }
+            s.middle = s.last.add(s.start).times(0.5)
+            s.count = s.count + 1i32
+            s.total = s.total + duration
+            s.hard = if len >= 55.0 && speed > 1100.0 { s.hard + 1i32 } else { 0i32 }
+            s.longest = len
+            s.start = s.last
+            s.since = t
+        }
+        s.axis = delta.unit(VX)
+        s.last = at
+        if s.hard >= 4i32 { return 2i32 }
+        if s.count >= 3i32 && s.total >= 0.45 && speed <= 1100.0 && len <= 200.0 { return 1i32 }
+        return 0i32
+    }
+    if len > 7.0 && size_of(stroke.dot(s.axis)) / len < 0.69 { s.clear(at, t, 0.0) }
+    s.last = at
+    0i32
+}

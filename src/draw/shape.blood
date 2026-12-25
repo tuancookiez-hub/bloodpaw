@@ -1,0 +1,278 @@
+/// The blood cat in space: where a posture puts every joint, and the balls and eggs its body is made of. It drips, and it runs into a pool when it rests.
+namespace paw
+
+// What a dot of the picture belongs to. Legs and paws count on from theirs, the tail by its parts.
+priv const TRUNK: i32 = 1
+priv const SKULL: i32 = 2
+priv const EAR: i32 = 3
+priv const LEG: i32 = 4
+priv const TIP: i32 = 8
+priv const TAIL: i32 = 16
+priv const PARTS: u64 = 26
+priv const POOL: i32 = 60
+/// Half the width, height and depth of the head.
+priv const HEAD_W: f64 = 20.6
+priv const HEAD_H: f64 = 16.0
+priv const HEAD_D: f64 = 17.0
+
+pub struct Shape {
+    p: Posture, coat: u64, beat: f64
+    center: V, hips: V, chest: V, head: V, spine: V, forward: V, across: V, back: V
+    length: f64, stand: f64, squish: f64, wide: f64, head_size: f64, body: Axes, face: Axes
+    paws: [V; 4], knees: [V; 4], mounts: [V; 4], paw_centers: [V; 4], paw_axes: [Axes; 4], tail: Vec<V>
+    breed: Breed, liquid: Liquid, seam: u32, border: u32, left_eye: V, right_eye: V, eye_size: f64
+}
+fn Shape.place(s: Shape, q: V) -> V { s.center.add(s.body.project(q.x * s.wide, (q.y - s.p.pivot) * s.squish, q.z * s.wide)) }
+
+pub fn Shape.of(p: Posture, coat: u64, beat: f64) -> Shape {
+    let squish = bound(p.scale, 0.68, 1.32)
+    let body = CAMERA.turn(p.yaw, p.pitch, p.roll)
+    let four = [V0, V0, V0, V0]
+    let s = Shape {
+        p, coat, beat, center: CAMERA.transform(p.offset.add(VY.times(p.pivot))), hips: V0, chest: V0, head: V0, spine: V0, forward: V0, across: V0, back: V0
+        length: 1.0, stand: 0.0, squish, wide: 1.0 / std.f64.sqrt(squish), head_size: (1.045 + 0.013 * p.spark) * Breed.of(coat).head, body, face: body.turn(p.look.x, p.look.y, p.look.z)
+        paws: four, knees: four, mounts: four, paw_centers: four, paw_axes: [CAMERA, CAMERA, CAMERA, CAMERA], tail: Vec.with_capacity<V>(PARTS + 1)
+        breed: Breed.of(coat), liquid: Liquid.of(coat), seam: 0u32, border: 0u32, left_eye: V0, right_eye: V0, eye_size: 0.0
+    }
+    // Where one part lies before another: dark in the liquid, only a soft shade in fur.
+    s.seam = blend(s.liquid.deep, s.liquid.base, if coat == BLOOD { 0.12 } else if coat == RAGDOLL { 0.50 } else { 0.35 })
+    s.border = s.liquid.border
+    s.hips = s.place(p.hips)
+    s.chest = s.place(p.chest)
+    let rolled = fade(size_of(p.roll), 0.45, 1.45)
+    // Nothing goes through the floor.
+    let up = CAM_UP.times(most(0.0, 8.0 + 5.4 * rolled + p.offset.y - least(s.hips.dot(CAM_UP), s.chest.dot(CAM_UP))))
+    s.center = s.center.add(up)
+    s.hips = s.hips.add(up)
+    s.chest = s.chest.add(up)
+    let d = p.chest.sub(p.hips)
+    s.length = most(1.0, d.length())
+    s.forward = d.unit(VZ)
+    s.stand = fade(s.forward.y, 0.08, 0.84)
+    let flat = v(d.x, 0.0, most(d.z, 10.0 + 5.0 * s.stand)).unit(VZ)
+    s.across = VY.cross(flat)
+    s.back = s.forward.cross(s.across).unit(VY)
+    // A belly turned up stays round instead of bending down into a dent.
+    let arch = lerp(bound(1.2 + 0.13 * (29.0 - s.length), -0.8, 3.2), -2.6, rolled)
+    s.spine = p.hips.mix(p.chest, 0.5).add(s.back.times(arch))
+    s.head = s.place(p.chest.mix(p.head, 0.85))
+    // The chin may brush the floor.
+    let (right, nose, brow) = (s.face.side.dot(CAM_UP) * HEAD_W, s.face.nose.dot(CAM_UP) * HEAD_D, s.face.up.dot(CAM_UP) * HEAD_H)
+    let bottom = std.f64.sqrt(right * right + nose * nose + brow * brow) * s.head_size
+    let y = s.head.dot(CAM_UP) - p.offset.y
+    if y < bottom { s.head = s.head.add(CAM_UP.times(bottom - y)) }
+    // Asleep it sinks into itself.
+    s.hips = s.hips.sub(CAM_UP.times(3.5 * p.snooze))
+    s.chest = s.chest.sub(CAM_UP.times(3.5 * p.snooze))
+    s.head = s.head.sub(CAM_UP.times(2.5 * p.snooze))
+    for i in 0..4u64 { s.solve_leg(i, flat) }
+    s.solve_tail(flat)
+    s.colours()
+    s
+}
+fn Shape.solve_leg(mut s: Shape, i: u64, flat: V) {
+    let front = i < 2
+    let sign = if i % 2 == 0 { 1.0 } else { -1.0 }
+    let twist = if front { s.p.chest_tilt } else { s.p.hip_tilt }
+    let width = sign * (if front { 8.6 } else { 9.2 + 2.0 * s.stand })
+    let drop = if front { 5.0 + s.stand } else { 5.0 - 4.0 * s.stand }
+    let (st, ct) = (std.f64.sin(twist), std.f64.cos(twist))
+    let joint = (if front { s.p.chest } else { s.p.hips }).add(flat.times(if front { 1.0 + 9.5 * s.stand } else { 2.5 * s.stand })).add(s.across.times(width * ct + drop * st)).add(VY.times(width * st - drop * ct))
+    let target = s.p.foot(i).add(VY.times(4.6))
+    let ray = target.sub(joint)
+    let axis = ray.unit(VY.times(-1.0))
+    let reach = ray.length()
+    let bone = if front { 10.5 } else { 11.5 }
+    // The elbow stays on its own side however the wrist turns.
+    let level = axis.dot(s.across)
+    let way = if front { -1.0 } else { 1.0 }
+    let bend = flat.times(way).add(s.across.times(sign * 0.29)).add(VY.times(way * 0.75 * level * level)).reject(axis).unit(s.across.times(sign))
+    let radius = bone * bound(reach / (bone * 1.97), 1.0, 1.8)
+    let flex = std.f64.sqrt(most(0.01, radius * radius - 0.25 * reach * reach))
+    s.mounts[i] = s.place(joint)
+    s.knees[i] = s.place(joint.add(target).times(0.5).add(bend.times(flex)))
+    s.paws[i] = s.place(target)
+}
+/// A small frame of axes goes along the tail, so that the tip curls by itself while the hips carry the root.
+fn Shape.solve_tail(mut s: Shape, flat: V) {
+    let p = s.p
+    let (sh, ch, sr, cr) = (std.f64.sin(p.tail_side), std.f64.cos(p.tail_side), std.f64.sin(p.tail_rise), std.f64.cos(p.tail_rise))
+    let course = s.across.times(sh).sub(flat.times(ch))
+    let right = s.across.times(ch).add(flat.times(sh))
+    let aim = course.times(cr).add(VY.times(sr))
+    let up = VY.times(cr).sub(course.times(sr))
+    let point = s.place(p.hips.sub(flat.times(3.0 + 7.0 * s.stand)).sub(s.forward.times(9.0 + s.stand)).add(s.back.times(3.0 * (1.0 - s.stand))))
+    point = point.add(CAM_UP.times(p.ground * most(0.0, 4.55 + p.offset.y - point.dot(CAM_UP))))
+    s.tail.push(point)
+    let parts = PARTS.to_f64()
+    let step = 52.0 / parts
+    let flat_way = s.body.transform(aim).reject(CAM_UP).unit(s.body.nose.times(-1.0))
+    for j in 1..=PARTS {
+        let u = (j.to_f64() - 0.5) / parts
+        let turn = (p.hook + 3.5 * p.ripple * std.f64.cos(p.wave - u * 3.6) + p.tilt_tip * u * u * 3.0) / parts
+        let next = aim.add(up.times(p.bend / parts)).add(right.times(turn)).unit(aim)
+        let way = s.body.transform(aim.mix(next, 1.55).unit(aim))
+        let height = point.dot(CAM_UP)
+        let floor = p.offset.y + 4.55 - 2.75 * std.f64.pow(u, 0.9)
+        if p.ground > 0.0 && height + way.dot(CAM_UP) * step < floor {
+            // Along the floor, as long as before and without a kink.
+            let dy = bound((floor - height) / step, -1.0, 1.0)
+            let plane = way.reject(CAM_UP).unit(flat_way)
+            if plane.dot(flat_way) < 0.0 { plane = flat_way }
+            way = way.mix(plane.times(std.f64.sqrt(most(0.0, 1.0 - dy * dy))).add(CAM_UP.times(dy)), p.ground)
+            next = s.body.inverse(way).unit(aim)
+        }
+        flat_way = way.reject(CAM_UP).unit(flat_way)
+        point = point.add(way.times(step))
+        s.tail.push(point)
+        right = right.reject(next).unit(right)
+        up = right.cross(next).unit(up)
+        aim = next
+    }
+}
+
+/// Draws all of it into the depth picture.
+pub fn Shape.build(mut s: Shape, mut c: Canvas) {
+    let low = s.p.offset.y
+    let wet = s.coat == BLOOD
+    // The tail is a thread of liquid with a heavy drop at its end, a plume, or thick and blunt.
+    for i in 0..=PARTS {
+        let u = i.to_f64() / PARTS.to_f64()
+        c.round(low, s.tail[i], if wet { 4.3 - 2.3 * smooth(u * 1.35) + 2.5 * bump(u, 0.93, 0.17) } else { s.breed.tail - 1.3 * u * u + s.breed.plume * bump(u, 0.62, 0.60) }, TAIL + i.to_i32())
+    }
+    let rolled = fade(size_of(s.p.roll), 0.45, 1.45)
+    let upright = fade(size_of(s.p.roll), 0.6, 0.15) * fade(size_of(short_way(s.p.pitch)), 0.6, 0.15)
+    let sitting = fade(s.p.hips.y, 18.0, 13.0) * upright
+    if wet && sitting > 0.02 { s.build_pool(sitting, mut c) }
+    s.build_body(rolled, mut c)
+    for i in 0..4u64 { s.build_leg(i, mut c) }
+    if sitting > 0.05 { s.build_lap(sitting, mut c) }
+    let h = s.head_size
+    // One smooth shape. The shorthair's is rounder.
+    let (wide, high) = if s.coat == SHORTHAIR { (1.02f64, 1.09f64) } else { (1.0f64, 1.0f64) }
+    c.oval(s.head, s.face, HEAD_W * wide * h, HEAD_H * high * h, HEAD_D * h, SKULL)
+    if s.p.cheeks > 0.05 {
+        for side in [-1.0f64, 1.0] { c.oval(s.head.add(s.face.project((8.0 + 6.5 * s.p.cheeks) * side, -6.0, 4.5).times(h)), s.face, (6.0 + 6.0 * s.p.cheeks) * h, (6.0 + 4.6 * s.p.cheeks) * h, (7.0 + 3.6 * s.p.cheeks) * h, SKULL) }
+    }
+    s.build_ear(-1.0, mut c)
+    s.build_ear(1.0, mut c)
+    if !wet { return }
+    // Drops from a cheek, from the belly while it stands, and from the tail.
+    s.drip(mut c, s.head.add(s.face.project(-13.0, -8.0, 5.0)), 0.19, 0.1, 2.1, upright)
+    s.drip(mut c, s.hips.mix(s.chest, 0.4).sub(CAM_UP.times(14.5)), 0.31, 0.55, 1.7, upright * (1.0 - sitting))
+    s.drip(mut c, s.tail[PARTS - 2], 0.27, 0.35, 1.5, upright * (1.0 - s.p.snooze))
+}
+/// A drop at `at`: it grows out of the body, gets a neck, and falls to the ground.
+fn Shape.drip(s: Shape, mut c: Canvas, at: V, rate: f64, late: f64, size: f64, amount: f64) {
+    let u = fraction(s.beat * rate + late)
+    let room = at.dot(CAM_UP) - s.p.offset.y
+    if amount < 0.5 || room < 5.0 { return }
+    let long = least(8.0, room - 2.0) * smooth(u / 0.7)
+    let fall = limit((u - 0.7) / 0.18)
+    if fall <= 0.0 {
+        for i in 0..=8u64 {
+            let t = i.to_f64() / 8.0
+            c.oval(at.sub(CAM_UP.times(long * t)), CAMERA, size * lerp(0.95, 0.62, bump(t, 0.55, 0.45)), size * 0.95, size * lerp(0.95, 0.62, bump(t, 0.55, 0.45)), TRUNK)
+        }
+        c.oval(at.sub(CAM_UP.times(long)), CAMERA, size * (0.8 + 0.35 * smooth(u / 0.7)), size * 1.2, size, TRUNK)
+        return
+    }
+    // What stays behind goes back up.
+    let rest = long * (1.0 - fade(fall, 0.0, 0.6)) * 0.55
+    for i in 0..=4u64 { c.oval(at.sub(CAM_UP.times(rest * i.to_f64() / 4.0)), CAMERA, size * 0.9, size, size * 0.9, TRUNK) }
+    let down = long + (room - long) * fall * fall
+    if fall < 1.0 { c.oval(at.sub(CAM_UP.times(least(down, room - 1.0))), CAMERA, size * 0.95, size * 1.35, size * 0.95, TRUNK) }
+}
+/// Flat on the ground, wider the deeper it sleeps, and with a tongue that creeps out to one side.
+fn Shape.build_pool(s: Shape, amount: f64, mut c: Canvas) {
+    let deep = s.p.snooze
+    let floor = s.p.offset.y + 0.5
+    let under = s.hips.mix(s.chest, 0.35).add(CAM_NOSE.times(5.0 * (1.0 - deep)))
+    let flat = under.sub(CAM_UP.times(under.dot(CAM_UP) - floor))
+    let breath = 0.5 * std.f64.sin(s.beat * 1.7)
+    let r = amount * (26.5 + 7.0 * deep + breath)
+    c.oval(flat, CAMERA, r * 1.12, 1.2, r, POOL)
+    let aside = s.body.transform(s.across.times(-1.0).add(VZ.times(0.25))).reject(CAM_UP).unit(VX.times(-1.0))
+    for i in 1..=6u64 {
+        let t = i.to_f64() / 6.0
+        let bend = CAM_NOSE.times(5.0 * std.f64.sin(t * 2.6))
+        c.oval(flat.add(aside.times(amount * (r * 0.55 + (17.0 + 5.0 * deep) * t))).add(bend.times(amount)), CAMERA, amount * lerp(8.5, 4.2, t) + 1.6 * bump(t, 1.0, 0.25), 1.1, amount * lerp(8.0, 4.0, t), POOL)
+    }
+}
+/// A fat pear: heavy behind, a round belly, and drawn out thinner when it stretches.
+fn Shape.build_body(s: Shape, rolled: f64, mut c: Canvas) {
+    let low = s.p.offset.y
+    let thin = bound(std.f64.pow(29.0 / s.length, 0.25), 0.93, 1.13) * s.breed.stout
+    let (hip, waist, shoulder) = ((14.9 + 4.2 * s.stand) * thin, (14.6 + 4.5 * s.stand + 2.0 * rolled) * thin, (14.5 + 1.8 * s.stand) * thin)
+    let middle = s.place(s.spine.times(2.0).sub(s.p.hips.add(s.p.chest).times(0.5)))
+    for i in 0..=22u64 {
+        let t = i.to_f64() / 22.0
+        c.round(low, curve(s.hips, middle, s.chest, t), lerp(lerp(hip, waist, t), lerp(waist, shoulder, t), t), TRUNK)
+    }
+    let neck = s.chest.mix(s.head, 0.45).add(s.body.transform(s.forward).times(2.0))
+    for i in 1..=9u64 {
+        let t = i.to_f64() / 10.0
+        c.round(low, curve(s.chest, neck, s.head, t), lerp(shoulder, s.breed.neck + 1.6 * s.stand, std.f64.sqrt(t)), TRUNK)
+    }
+}
+/// Sitting, the belly runs down between the legs.
+fn Shape.build_lap(s: Shape, amount: f64, mut c: Canvas) {
+    let low = s.p.offset.y
+    for i in 0..4u64 {
+        let press = amount * fade(s.p.foot(i).y, 12.0, 1.0)
+        if press < 0.05 { continue }
+        let to = if i < 2 { s.chest } else { s.hips }
+        for k in 1..=7u64 {
+            let t = k.to_f64() / 8.0
+            c.round(low, s.paws[i].mix(to, t).sub(VZ.times(7.5)), press * lerp(6.0, 10.5, t), TRUNK)
+        }
+    }
+}
+fn Shape.build_leg(mut s: Shape, i: u64, mut c: Canvas) {
+    let front = i < 2
+    let a = s.mounts[i].mix(if front { s.chest } else { s.hips }, 0.25)
+    let b = s.paws[i]
+    let half = a.mix(b, 0.5)
+    let hinge = half.add(s.knees[i].sub(half).times(1.6))
+    let (thigh, knee) = if front { (10.3f64, 7.3f64) } else { (11.8 + 1.5 * s.stand, 8.5 + 1.1 * s.stand) }
+    let steps = most(12.0, std.f64.floor(b.sub(a).length() * 0.7))
+    for j in 0..=steps.to_u64() {
+        let t = j.to_f64() / steps
+        // Thin above the paw and wide again in it, as a drop hangs.
+        c.round(s.p.offset.y, curve(a, hinge, b, t), lerp(lerp(thigh, knee, t), lerp(knee, 5.1, t), t), LEG + i.to_i32())
+    }
+    let level = s.body.transform(s.across.cross(VY))
+    let along = b.sub(s.knees[i]).unit(s.body.nose)
+    let lifted = fade(s.p.foot(i).y, 4.0, 16.0) * 0.85
+    let dir = level.mix(along.add(level.times(if front { 0.9 } else { 0.0 })).unit(level), lifted)
+    dir = dir.mix(s.body.up.times(-1.0).sub(s.body.nose.times(0.25)), s.p.curl(i) * 0.82).unit(level)
+    let x = s.body.up.cross(dir).unit(s.body.side)
+    let y = dir.cross(x).unit(s.body.up)
+    s.paw_centers[i] = b.add(dir.times(1.5)).sub(s.body.up.times(0.2))
+    s.paw_axes[i] = Axes { side: x, up: y, nose: dir }
+    c.oval(s.paw_centers[i], s.paw_axes[i], 5.5, 4.7, 7.3, TIP + i.to_i32())
+}
+/// Wide at the root, where they grow out of the head without a step, and pointed at the tip.
+fn Shape.build_ear(s: Shape, sign: f64, mut c: Canvas) {
+    let fold = if sign > 0.0 { s.p.ear_l } else { s.p.ear_r }
+    let splay = if sign > 0.0 { s.p.spread_l } else { s.p.spread_r }
+    let size = s.head_size * 0.965
+    let axes = s.face.turn(0.0, -fold, -splay * sign)
+    let tall = s.breed.ear
+    for n in 0..=22u64 {
+        let u = n.to_f64() / 22.0
+        let height = tall - (tall + 8.15) * u
+        let hinge = most(height, 0.0)
+        let fan = 1.0 - std.f64.pow(1.0 - u, 1.72)
+        let r = size * (1.16 + 8.6 * std.f64.pow(fan, 0.86))
+        let x = 12.25 - fan * 1.1 + hinge * std.f64.sin(splay)
+        let y = 12.8 + height + hinge * (std.f64.cos(splay) * std.f64.cos(fold) - 1.0)
+        c.oval(s.head.add(s.face.project(x * sign, y, -1.5 - hinge * std.f64.sin(fold)).times(size)), axes, r, 1.4 + fan * 2.2, 1.45 + 8.55 * fan, EAR)
+    }
+}
+/// The pink inside of an ear, at `t` on the head.
+fn Shape.inside_ear(s: Shape, t: V) -> bool {
+    let top = (12.8 + s.breed.ear) * 0.965 - 2.8
+    let x = size_of(t.x) - 12.4
+    t.z > 1.7 && t.y > 15.5 && t.y < top && size_of(x) < least(3.6, (top - t.y) * 0.34)
+}

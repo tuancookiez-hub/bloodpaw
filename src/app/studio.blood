@@ -1,0 +1,444 @@
+/// The panel: a stage with a cat of its own, and everything that can be chosen. Lengths are in units of 1/96 inch.
+namespace paw
+
+priv const PANEL_W: f64 = 732.0
+priv const PANEL_H: f64 = 486.0
+priv const TITLE_H: f64 = 54.0
+priv const LEFT_W: f64 = 280.0
+
+/// What can be pressed. Some come in rows and have a number beside them.
+@derive(Copy, Eq)
+pub enum Part { None, Title, Pause, Hide, Quit, Stage, Quick, Tab, Coat, Chance, Size, Play, Volume, Pace, Yarn, Blood, Language }
+@derive(Copy)
+priv struct Zone { box: Box, part: Part, n: u64 }
+
+/// What is chosen now, shared by the panel and the desktop.
+@derive(Copy)
+pub struct Choice { coat: u64 = 0, size: u64 = 1, volume: u64 = 2, language: u64 = 2, pace: u64 = 2, yarn: bool = true, blood: bool = true, paused: bool = false }
+priv const PLAYS: [Act; 12] = [Act.Wash, Act.Knead, Act.Swats, Act.Meow, Act.PawLeft, Act.PawRight, Act.PawBoth, Act.Roll, Act.Purr, Act.Tumble, Act.Sleep, Act.Wake]
+
+pub struct Studio {
+    window: u64, visible: bool, scale: f64, dark: bool, tab: u64, words: Words, words_of: u64
+    hover: Part, hover_n: u64, zones: Vec<Zone>, tracked: bool
+    // `still` has all that seldom changes, `front` what is on the screen. Only the stage is drawn anew for every picture.
+    still: Sheet, front: Sheet, stale: bool
+    cat: Kitten, canvas: Canvas, px: f64, py: f64, demo: Act, press: i32, reset: bool, last: f64
+    // The number of the play that was chosen last.
+    doing: Option<u64>
+    // Where the panel was taken to be moved.
+    grabbed: Option<(i32, i32)>, x: i32, y: i32
+}
+pub fn Studio.new(window: u64, kit: Kit) -> Studio needs { Gdi, Os, std.Unsafe } {
+    Studio {
+        window, visible: false, scale: 1.0, dark: false, tab: 0, words: words(2), words_of: 2, hover: .None, hover_n: 0, zones: [], tracked: false
+        still: NO_SHEET, front: NO_SHEET, stale: true, cat: Kitten.new(), canvas: Canvas.new(kit, 2i64), px: 124.0, py: 158.0, demo: .None, press: 0i32, reset: true, last: 0.0
+        doing: .None, grabbed: .None, x: 0i32, y: 0i32
+    }
+}
+
+priv struct Colours { back: u32, title: u32, pane: u32, card: u32, card_hover: u32, border: u32, accent: u32, soft: u32, ink: u32, muted: u32, strong: u32 }
+priv fn colours(dark: bool) -> Colours {
+    if dark { Colours { back: 0xff1a1920u32, title: 0xff22202au32, pane: 0xff1e1c25u32, card: 0xff282631u32, card_hover: 0xff343140u32, border: 0xff423e4eu32, accent: 0xfff2984au32, soft: 0xff423026u32, ink: 0xfff2efecu32, muted: 0xffa49eaeu32, strong: 0xffffffffu32 } }
+    else { Colours { back: 0xfff8f6f1u32, title: 0xfffffdfau32, pane: 0xfff2efe9u32, card: 0xfffffefcu32, card_hover: 0xfffff7efu32, border: 0xffe0d9d0u32, accent: 0xffea7e36u32, soft: 0xfffff0e0u32, ink: 0xff2c2623u32, muted: 0xff786e66u32, strong: 0xff944212u32 } }
+}
+priv const CLEAR: u32 = 0u32
+priv const PURE: u32 = 0xffffffff
+priv const DANGER: u32 = 0xffde4e4e
+
+/// The head of each cat, for the list.
+priv fn mini_cat(g: Page, cx: f64, cy: f64, size: f64, coat: u64) needs { Gdi, std.Unsafe } {
+    let l = Liquid.of(coat)
+    let state = g.keep()
+    g.move_by(cx, cy)
+    g.scale_by(size / 64.0)
+    g.move_by(-32.0, -36.0)
+    let edge = if coat == BLOOD { blend(l.deep, l.base, 0.2) } else { blend(l.deep, l.base, 0.25) }
+    let ears: Vec<(f64, f64)> = if coat == BLOOD { [(13.0, 33.0), (9.5, 21.0), (8.0, 5.0), (19.0, 13.0), (29.0, 22.0)] } else if coat == RAGDOLL { [(12.0, 32.0), (10.5, 20.0), (12.0, 8.5), (20.0, 13.0), (28.0, 21.0)] } else { [(9.0, 32.0), (7.0, 21.0), (8.0, 9.0), (16.5, 13.5), (25.5, 21.0)] }
+    let inners: Vec<(f64, f64)> = if coat == BLOOD { [(15.0, 27.0), (11.5, 12.5), (22.5, 21.5)] } else if coat == RAGDOLL { [(14.0, 26.0), (14.0, 14.0), (22.0, 21.0)] } else { [(10.5, 26.0), (10.0, 14.5), (19.0, 20.5)] }
+    let fur = if coat == RAGDOLL { 0xff6d4f40u32 } else { l.base }
+    for right in [false, true] {
+        let ear: Vec<f32> = []
+        let inner: Vec<f32> = []
+        for (x, y) in ears { ear.push((if right { 64.0 - x } else { x }).to_f32()); ear.push(y.to_f32()) }
+        for (x, y) in inners { inner.push((if right { 64.0 - x } else { x }).to_f32()); inner.push(y.to_f32()) }
+        g.shape(fur, edge, 2.4, true, ear)
+        g.shape(l.ear, CLEAR, 0.0, false, inner)
+    }
+    let head = if coat == SHORTHAIR { rect(7.0, 16.5, 50.0, 40.0) } else if coat == RAGDOLL { rect(9.0, 17.0, 46.0, 38.0) } else { rect(11.0, 18.0, 42.0, 36.0) }
+    if coat == BLOOD { g.dot(l.base, 44.0, 46.0, 5.0, 13.0) }
+    g.dot(fur, head.x, head.y, head.w, head.h)
+    if coat != BLOOD {
+        // The markings stay inside the head.
+        let whole = g.keep()
+        let shape = g.path()
+        let _ = Gdi.path_ellipse(shape, head.x.to_f32(), head.y.to_f32(), head.w.to_f32(), head.h.to_f32())
+        let _ = Gdi.clip_path(g.g, shape, 1i32)
+        let _ = Gdi.path_free(shape)
+        if coat == RAGDOLL { g.shape(0xfffffaf3u32, CLEAR, 0.0, false, [31.0f32, 15.0, 33.0, 15.0, 36.0, 34.0, 44.0, 43.0, 54.0, 47.0, 50.0, 60.0, 14.0, 60.0, 10.0, 47.0, 20.0, 43.0, 28.0, 34.0]) }
+        else {
+            g.shape(0xffb39079u32, CLEAR, 0.0, false, [14.0f32, 14.0, 50.0, 14.0, 45.0, 22.0, 32.5, 36.0, 31.5, 36.0, 19.0, 22.0])
+            g.dot(0xfff9ebcfu32, 14.0, 40.0, 36.0, 22.0)
+        }
+        g.back(whole)
+    }
+    g.ring(edge, 2.4, head.x, head.y, head.w, head.h)
+    if coat == BLOOD { g.dot(l.wet, 19.0, 21.5, 9.0, 4.0) }
+    for x in [17.0f64, 34.5] {
+        if coat == BLOOD { g.dot(blend(l.base, l.glow, 0.6), x - 0.9, 28.1, 14.3, 15.3); g.dot(l.eye, x, 29.0, 12.5, 13.5) }
+        else { g.dot(0xff3a2620u32, x, 29.0, 12.5, 13.0); g.dot(l.eye, x + 1.2, 30.2, 10.1, 10.6); let wide = if coat == SHORTHAIR { 8.2 } else { 6.1 }; g.dot(0xff120c0cu32, x + 6.25 - wide * 0.5, 31.2, wide, 8.6) }
+        g.dot(0xffffffffu32, x + 2.0, 30.5, 4.8, 5.4)
+    }
+    if coat == BLOOD { g.line(l.deep, 1.8, 2i32, 28.5, 46.0, 35.5, 46.0) }
+    else {
+        g.shape(0xffd98579u32, CLEAR, 0.0, false, [29.6f32, 43.0, 34.4, 43.0, 32.0, 45.8])
+        g.line(0xff3a2620u32, 1.4, 2i32, 28.5, 47.6, 32.0, 49.0)
+        g.line(0xff3a2620u32, 1.4, 2i32, 35.5, 47.6, 32.0, 49.0)
+    }
+    for y in [43.5f64, 47.5] { for right in [false, true] {
+        let (a, b) = if right { (48.5f64, 60.5f64) } else { (15.5f64, 3.5f64) }
+        let end = 45.5 + (y - 45.5) * 2.2
+        g.line(l.deep, 2.6, 2i32, a, y, b, end)
+        g.line(l.wet, 1.3, 2i32, a, y, b, end)
+    } }
+    g.back(state)
+}
+
+fn Studio.over(s: Studio, part: Part, n: u64) -> bool { s.hover == part && s.hover_n == n }
+fn Studio.zone(mut s: Studio, box: Box, part: Part, n: u64) { s.zones.push(Zone { box, part, n }) }
+priv fn stage_box() -> Box { rect(22.0, TITLE_H + 42.0, LEFT_W - 44.0, 224.0) }
+
+/// All but the cat on the stage.
+fn Studio.draw_still(mut s: Studio, g: Page, now: Choice) needs { Gdi, std.Unsafe } {
+    if s.words_of != now.language { s.words = words(now.language); s.words_of = now.language }
+    s.zones.clear()
+    let _ = Gdi.smoothing(g.g, 4i32)
+    let _ = Gdi.text_mode(g.g, 5i32)
+    let _ = Gdi.interpolation(g.g, 7i32)
+    let c = colours(s.dark)
+    let ui = g.kit.ui
+    g.block(c.back, 0.0, 0.0, PANEL_W, PANEL_H)
+
+    // The title, with a paw before it and the keys behind it.
+    g.block(c.title, 0.0, 0.0, PANEL_W, TITLE_H)
+    g.line(c.border, 1.0, 0i32, 0.0, TITLE_H, PANEL_W, TITLE_H)
+    let (x, y) = (26.0f64, TITLE_H * 0.5 + 1.0)
+    let pads: Vec<(f64, f64, f64, f64)> = [(-4.8, -0.6, 9.6, 7.0), (-6.8, -5.6, 3.4, 4.0), (-1.8, -7.6, 3.6, 4.2), (3.2, -5.6, 3.4, 4.0)]
+    for (dx, dy, w, h) in pads { g.dot(c.accent, x + dx * 1.1, y + dy * 1.1, w * 1.1, h * 1.1) }
+    let title = g.width(ui, 15.0, s.words.studio_title)
+    g.write(ui, 15.0, true, c.ink, rect(44.0, 0.0, title + 12.0, TITLE_H), 0i32, true, s.words.studio_title)
+    let keys = rect(56.0 + title, 16.0, 52.0, 22.0)
+    g.card(keys, 7.0, c.pane, c.border, 1.0)
+    g.write(g.kit.segoe, 11.0, true, c.muted, keys, 1i32, true, "Alt+P")
+    let text = if now.paused { s.words.resume.clone() } else { s.words.pause.clone() }
+    let w = most(92.0, g.width(ui, 12.5, text) + 28.0)
+    let pause = rect(PANEL_W - 56.0 - w, 12.0, w, 30.0)
+    let hot = s.over(.Pause, 0)
+    g.card(pause, 15.0, if now.paused { c.accent } else if hot { c.card_hover } else { c.back }, if now.paused || hot { c.accent } else { c.border }, 1.15)
+    g.write(ui, 12.5, true, if now.paused { PURE } else { c.ink }, pause, 1i32, true, text)
+    s.zone(pause, .Pause, 0)
+    let hide = rect(PANEL_W - 44.0, 12.0, 30.0, 30.0)
+    hot = s.over(.Hide, 0)
+    g.card(hide, 9.0, if hot { c.card_hover } else { CLEAR }, if hot { c.border } else { CLEAR }, 1.0)
+    let cross = if hot { c.ink } else { c.muted }
+    let (l, t, r, b) = (hide.x + 9.5, hide.y + 9.5, hide.right() - 9.5, hide.bottom() - 9.5)
+    g.line(cross, 1.7, 1i32, l, t, r, b)
+    g.line(cross, 1.7, 1i32, r, t, l, b)
+    s.zone(hide, .Hide, 0)
+
+    // On the left the stage and what belongs to it.
+    g.block(c.pane, 0.0, TITLE_H + 1.0, LEFT_W, PANEL_H - TITLE_H - 1.0)
+    g.line(c.border, 1.0, 0i32, LEFT_W, TITLE_H, LEFT_W, PANEL_H)
+    let stage = stage_box()
+    g.write(ui, 12.0, true, c.muted, rect(stage.x, TITLE_H + 16.0, stage.w, 20.0), 0i32, true, s.words.stage_title)
+    g.card(stage, 18.0, c.card, c.border, 1.15)
+    s.zone(stage, .Stage, 0)
+    g.write(ui, 15.0, true, c.ink, rect(stage.x, stage.bottom() + 14.0, stage.w, 22.0), 1i32, true, s.words.coats[now.coat])
+    let state = if s.doing is .Some(n) { s.words.studio_actions[n].clone() } else if now.paused { s.words.paused_note.clone() } else { s.words.running_note.clone() }
+    g.write(ui, 12.0, false, c.muted, rect(stage.x, stage.bottom() + 38.0, stage.w, 18.0), 1i32, true, state)
+    let chip = (stage.w - 16.0) / 3.0
+    for i in 0..3u64 {
+        let box = rect(stage.x + i.to_f64() * (chip + 8.0), stage.bottom() + 66.0, chip, 32.0)
+        let hot = s.over(.Quick, i)
+        g.card(box, 10.0, if hot { c.soft } else { c.card }, if hot { c.accent } else { c.border }, 1.1)
+        g.write(ui, 12.0, true, if hot { c.accent } else { c.ink }, box, 1i32, true, s.words.quick_chips[i])
+        s.zone(box, .Quick, i)
+    }
+    let quit = rect(stage.x, PANEL_H - 50.0, stage.w, 34.0)
+    hot = s.over(.Quit, 0)
+    g.card(quit, 11.0, if hot { DANGER } else { c.card }, if hot { DANGER } else { c.border }, 1.1)
+    let quit_ink = if hot { PURE } else { c.muted }
+    let wide = g.width(ui, 12.0, s.words.quit)
+    let from = quit.x + (quit.w - 18.0 - wide) * 0.5
+    let (qx, qy) = (from + 6.0, quit.y + quit.h * 0.5)
+    g.arc(quit_ink, 1.6, 1i32, qx - 5.0, qy - 5.0, 10.0, 10.0, -55.0, 290.0)
+    g.line(quit_ink, 1.6, 1i32, qx, qy - 6.4, qx, qy - 1.0)
+    g.write(ui, 12.0, true, quit_ink, rect(from + 18.0, quit.y, wide + 4.0, quit.h), 0i32, true, s.words.quit)
+    s.zone(quit, .Quit, 0)
+
+    // On the right three tabs.
+    let (rx, rw) = (LEFT_W + 24.0, PANEL_W - LEFT_W - 48.0)
+    let bar = rect(rx, TITLE_H + 18.0, rw, 40.0)
+    g.card(bar, 13.0, c.pane, c.border, 1.0)
+    let tab = (rw - 8.0) / 3.0
+    let names: Vec<str> = [s.words.tab_look.clone(), s.words.tab_actions.clone(), s.words.tab_settings.clone()]
+    for i in 0..3u64 {
+        let box = rect(bar.x + 4.0 + i.to_f64() * tab, bar.y + 4.0, tab, 32.0)
+        let (on, hot) = (s.tab == i, s.over(.Tab, i))
+        if on { g.card(box, 10.0, c.accent, CLEAR, 0.0) } else if hot { g.card(box, 10.0, c.card_hover, CLEAR, 0.0) }
+        g.write(ui, 13.0, true, if on { PURE } else if hot { c.ink } else { c.muted }, box, 1i32, true, names[i])
+        s.zone(box, .Tab, i)
+    }
+    let top = bar.bottom() + 18.0
+    if s.tab == 0 { s.draw_looks(g, c, now, rx, top, rw) } else if s.tab == 1 { s.draw_plays(g, c, rx, top, rw) } else { s.draw_settings(g, c, now, rx, top, rw) }
+    let pen = g.pen(c.border, 1.0, 0i32)
+    let _ = Gdi.draw_rect(g.g, pen, 0.5f32, 0.5f32, (PANEL_W - 1.0).to_f32(), (PANEL_H - 1.0).to_f32())
+    let _ = Gdi.pen_free(pen)
+}
+fn Studio.draw_looks(mut s: Studio, g: Page, c: Colours, now: Choice, x: f64, top: f64, w: f64) needs { Gdi, std.Unsafe } {
+    let ui = g.kit.ui
+    g.write(ui, 12.0, true, c.muted, rect(x, top, w, 20.0), 0i32, true, s.words.coat_section)
+    let (cw, ch) = ((w - 12.0) / 2.0, 104.0f64)
+    for i in 0..COATS {
+        let box = rect(x + (i % 2).to_f64() * (cw + 12.0), top + 26.0 + (i / 2).to_f64() * (ch + 10.0), cw, ch)
+        let (on, hot) = (now.coat == i, s.over(.Coat, i))
+        g.card(box, 13.0, if on { c.soft } else if hot { c.card_hover } else { c.card }, if on || hot { c.accent } else { c.border }, if on { 1.8 } else { 1.05 })
+        mini_cat(g, box.x + cw * 0.5, box.y + 42.0, 62.0, i)
+        g.write(ui, 13.0, true, if on { c.strong } else { c.ink }, rect(box.x + 4.0, box.y + 77.0, box.w - 8.0, 20.0), 1i32, true, s.words.coats[i])
+        s.zone(box, .Coat, i)
+    }
+    // The fourth place: a die for any of them.
+    let box = rect(x + cw + 12.0, top + 26.0 + ch + 10.0, cw, ch)
+    let hot = s.over(.Chance, 0)
+    g.card(box, 13.0, if hot { c.soft } else { c.pane }, if hot { c.accent } else { c.border }, if hot { 1.5 } else { 1.05 })
+    let (dx, dy) = (box.x + cw * 0.5, box.y + 42.0)
+    let ink = if hot { c.accent } else { c.muted }
+    g.card(rect(dx - 8.5, dy - 8.5, 17.0, 17.0), 4.0, CLEAR, ink, 1.6)
+    let pips: Vec<(f64, f64)> = [(-5.2, -5.2), (2.4, -5.2), (-1.4, -1.4), (-5.2, 2.4), (2.4, 2.4)]
+    for (px, py) in pips { g.dot(ink, dx + px, dy + py, 2.8, 2.8) }
+    g.write(ui, 13.0, true, ink, rect(box.x + 4.0, box.y + 77.0, box.w - 8.0, 20.0), 1i32, true, s.words.random_coat)
+    s.zone(box, .Chance, 0)
+
+    let y = PANEL_H - 86.0
+    g.line(c.border, 1.0, 0i32, x, y - 12.0, x + w, y - 12.0)
+    g.write(ui, 12.0, true, c.muted, rect(x, y, w, 20.0), 0i32, true, s.words.size_section)
+    let bar = rect(x, y + 26.0, w, 40.0)
+    g.card(bar, 12.0, c.pane, c.border, 1.0)
+    let sw = (w - 8.0) / 3.0
+    for i in 0..3u64 {
+        let one = rect(bar.x + 4.0 + i.to_f64() * sw, bar.y + 4.0, sw, 32.0)
+        let on = now.size == i
+        if on { g.card(one, 9.0, c.accent, CLEAR, 0.0) } else if s.over(.Size, i) { g.card(one, 9.0, c.card_hover, CLEAR, 0.0) }
+        g.write(ui, 13.0, true, if on { PURE } else { c.ink }, one, 1i32, true, s.words.sizes[i])
+        s.zone(one, .Size, i)
+    }
+}
+fn Studio.draw_plays(mut s: Studio, g: Page, c: Colours, x: f64, top: f64, w: f64) needs { Gdi, std.Unsafe } {
+    let (aw, ah) = ((w - 12.0) / 2.0, 48.0f64)
+    for i in 0..12u64 {
+        let box = rect(x + (i % 2).to_f64() * (aw + 12.0), top + (i / 2).to_f64() * (ah + 10.0), aw, ah)
+        let hot = s.over(.Play, i)
+        g.card(box, 13.0, if hot { c.soft } else { c.card }, if hot { c.accent } else { c.border }, if hot { 1.5 } else { 1.05 })
+        let (l, m) = ((box.x + 18.0).to_f32(), (box.y + ah * 0.5).to_f32())
+        g.shape(if hot { c.accent } else { c.muted }, CLEAR, 0.0, false, [l, m - 5.0f32, l, m + 5.0f32, l + 9.0f32, m])
+        g.write(g.kit.ui, 13.0, true, if hot { c.strong } else { c.ink }, rect(box.x + 38.0, box.y, box.w - 46.0, ah), 0i32, true, s.words.studio_actions[i])
+        s.zone(box, .Play, i)
+    }
+}
+fn Studio.draw_settings(mut s: Studio, g: Page, c: Colours, now: Choice, x: f64, top: f64, w: f64) needs { Gdi, std.Unsafe } {
+    let ui = g.kit.ui
+    let loud = rect(x, top, w, 72.0)
+    let slow = rect(x, loud.bottom() + 8.0, w, 72.0)
+    let vw = (w - 64.0) / 5.0
+    for (card, part, title, chosen) in [(loud, Part.Volume, s.words.volume_section.clone(), now.volume), (slow, Part.Pace, s.words.pace_section.clone(), now.pace)] {
+        g.card(card, 14.0, c.card, c.border, 1.05)
+        g.write(ui, 12.0, true, c.muted, rect(x + 16.0, card.y + 8.0, 220.0, 20.0), 0i32, true, title)
+        for i in 0..5u64 {
+            let box = rect(x + 16.0 + i.to_f64() * (vw + 8.0), card.y + 32.0, vw, 30.0)
+            let on = chosen == i
+            g.card(box, 10.0, if on { c.accent } else if s.over(part, i) { c.card_hover } else { c.pane }, if on { c.accent } else { c.border }, 1.0)
+            g.write(ui, 12.0, true, if on { PURE } else { c.ink }, box, 1i32, true, if part == .Volume { s.level(i) } else { s.words.paces[i].clone() })
+            s.zone(box, part, i)
+        }
+    }
+    // Two switches side by side.
+    let half = (w - 10.0) * 0.5
+    let yarn = rect(x, slow.bottom() + 8.0, half, 42.0)
+    let blood = rect(x + half + 10.0, yarn.y, half, 42.0)
+    for (card, part, title, on) in [(yarn, Part.Yarn, s.words.yarn_label.clone(), now.yarn), (blood, Part.Blood, s.words.blood_label.clone(), now.blood)] {
+        let hot = s.over(part, 0)
+        g.card(card, 14.0, if hot { c.card_hover } else { c.card }, if hot { c.accent } else { c.border }, 1.05)
+        g.write(ui, 11.5, true, c.ink, rect(card.x + 38.0, card.y, card.w - 92.0, card.h), 0i32, false, title)
+        let knob = rect(card.right() - 52.0, card.y + 9.0, 40.0, 24.0)
+        g.card(knob, 12.0, if on { c.accent } else { c.border }, CLEAR, 0.0)
+        g.dot(PURE, if on { knob.right() - 21.0 } else { knob.x + 3.0 }, knob.y + 3.0, 18.0, 18.0)
+        s.zone(card, part, 0)
+    }
+    let (yx, yy) = (x + 20.0, yarn.y + 21.0)
+    let wool = 0xffec5c8au32
+    g.ring(wool, 1.9, yx - 7.5, yy - 7.5, 15.0, 15.0)
+    g.arc(wool, 1.9, 1i32, yx - 6.0, yy - 4.5, 12.0, 7.5, 15.0, 150.0)
+    let (bx, by) = (blood.x + 20.0, yy)
+    let gore = 0xffa81420u32
+    g.card(rect(bx - 10.0, by - 6.5, 20.0, 12.0), 3.0, gore, CLEAR, 0.0)
+    g.line(gore, 2.4, 2i32, bx - 5.0, by + 5.0, bx - 5.0, by + 8.5)
+    for i in 0..4u64 { for j in 0..2u64 { g.dot(0xffffc9c4u32, bx - 7.6 + 4.2 * i.to_f64(), by - 4.0 + 4.0 * j.to_f64(), 2.4, 2.4) } }
+
+    let tongue = rect(x, yarn.bottom() + 8.0, w, 92.0)
+    g.card(tongue, 14.0, c.card, c.border, 1.05)
+    g.write(ui, 12.0, true, c.muted, rect(x + 16.0, tongue.y + 8.0, 220.0, 20.0), 0i32, true, s.words.language_section)
+    let lw = (w - 48.0) / 3.0
+    for i in 0..LANGUAGES {
+        let box = rect(x + 16.0 + (i % 3).to_f64() * (lw + 8.0), tongue.y + 31.0 + (i / 3).to_f64() * 29.0, lw, 25.0)
+        let on = now.language == i
+        g.card(box, 9.0, if on { c.accent } else if s.over(.Language, i) { c.card_hover } else { c.pane }, if on { c.accent } else { c.border }, 1.0)
+        g.write(ui, 12.0, true, if on { PURE } else { c.ink }, box, 1i32, true, language_name(i))
+        s.zone(box, .Language, i)
+    }
+    let tip = rect(x, tongue.bottom() + 8.0, w, 36.0)
+    g.card(tip, 12.0, c.pane, c.border, 1.0)
+    g.write(ui, 11.5, false, c.muted, rect(tip.x + 14.0, tip.y, tip.w - 28.0, tip.h), 0i32, false, s.words.hotkey_hint)
+}
+fn Studio.level(s: Studio, n: u64) -> str { if n == 0 { s.words.mute.clone() } else { "${LEVELS[n]}%" } }
+
+fn Studio.step(mut s: Studio, now: f64, dt: f64, pace: u64) {
+    s.cat.tick(Input { time: now, dt, x: s.px, y: s.py, width: 240.0, height: 240.0, unit: 1.16, press: s.press, demo: s.demo, reset: s.reset, pace })
+    s.demo = .None
+    s.press = 0i32
+    s.reset = false
+}
+fn Studio.draw_stage(mut s: Studio, g: Page, coat: u64, now: f64) needs { Gdi, std.Unsafe } {
+    let b = stage_box()
+    let state = g.keep()
+    let _ = Gdi.smoothing(g.g, 4i32)
+    let _ = Gdi.interpolation(g.g, 7i32)
+    let edge = g.rounded(b, 18.0)
+    let _ = Gdi.clip_path(g.g, edge, 1i32)
+    let _ = Gdi.path_free(edge)
+    g.move_by(b.x + b.w * 0.5, b.y + b.h * 0.73)
+    g.scale_by(1.24)
+    let shape = Shape.of(s.cat.pose, coat, now)
+    s.canvas.draw(g, mut shape)
+    g.back(state)
+}
+
+/// Opens it near the pointer, on the same screen.
+pub fn Studio.open(mut s: Studio, m: u64, now: f64) needs { Os, std.Unsafe } {
+    let _ = Os.pointer(m)
+    let (cx, cy, at) = (get_i(m), get_i(m + 4), get_long(m))
+    let monitor = Os.monitor(at, 2u32)
+    s.scale = most(1.0, scale_of(m, monitor))
+    put(m, 40u32)
+    let _ = Os.monitor_info(monitor, m)
+    let (left, top, right, bottom) = (get_i(m + 20), get_i(m + 24), get_i(m + 28), get_i(m + 32))
+    let _ = put_text(m + 512, 100, "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")
+    let _ = put_text(m + 768, 60, "AppsUseLightTheme")
+    put(m, 1u32)
+    put(m + 8, 4u32)
+    s.dark = Os.registry(0xFFFFFFFF80000001, m + 512, m + 768, 0x10u32, 0, m, m + 8) == 0i32 && get(m) == 0u32
+    let (w, h) = (std.f64.ceil(PANEL_W * s.scale).to_i32(), std.f64.ceil(PANEL_H * s.scale).to_i32())
+    let pad = near(16.0 * s.scale).to_i32()
+    let x = (left + (right - left - w) / 2i32 + (cx - w / 2i32) * 2i32) / 3i32
+    let y = (top + (bottom - top - h) / 2i32 + (cy - h / 2i32) * 2i32) / 3i32
+    if x > right - w - pad { x = right - w - pad }
+    if y > bottom - h - pad { y = bottom - h - pad }
+    s.x = if x < left + pad { left + pad } else { x }
+    s.y = if y < top + pad { top + pad } else { y }
+    if s.still.w != w {
+        s.still.close()
+        s.front.close()
+        s.still = new_sheet(m, w, h)
+        s.front = new_sheet(m, w, h)
+    }
+    // Rounded by Windows 11, with a thin edge.
+    put(m, 2u32)
+    let _ = Os.frame(s.window, 33u32, m, 4u32)
+    put(m, if s.dark { 0x464050u32 } else { 0xC8BEB4u32 })
+    let _ = Os.frame(s.window, 34u32, m, 4u32)
+    s.hover = .None
+    s.reset = true
+    s.stale = true
+    s.last = now
+    s.visible = true
+    let _ = Os.place(s.window, -1i64, s.x, s.y, w, h, 0u32)
+    let _ = Os.show(s.window, 5i32)
+    let _ = Os.to_front(s.window)
+}
+pub fn Studio.hide(mut s: Studio) needs { Os } {
+    s.visible = false
+    if s.grabbed is .Some(_) { s.grabbed = .None; let _ = Os.capture_end() }
+    let _ = Os.show(s.window, 0i32)
+}
+/// The next picture. Only the stage goes to the screen when nothing else changed.
+pub fn Studio.frame(mut s: Studio, kit: Kit, choice: Choice, now: f64) needs { Gdi, Os, std.Unsafe } {
+    s.step(now, bound(now - s.last, 0.008, 0.05), choice.pace)
+    s.last = now
+    let whole = s.stale
+    if whole {
+        let g = kit.page_on(s.still.dc)
+        g.scale_by(s.scale)
+        s.draw_still(g, choice)
+        g.close()
+        s.stale = false
+    }
+    let b = stage_box()
+    let (x, y, w, h) = if whole { (0i32, 0i32, s.front.w, s.front.h) } else { ((b.x * s.scale).to_i32() - 1i32, (b.y * s.scale).to_i32() - 1i32, (b.w * s.scale).to_i32() + 3i32, (b.h * s.scale).to_i32() + 3i32) }
+    let _ = Os.copy(s.front.dc, x, y, w, h, s.still.dc, x, y, 0xCC0020u32)
+    let g = kit.page_on(s.front.dc)
+    g.scale_by(s.scale)
+    s.draw_stage(g, choice.coat, now)
+    g.close()
+    let dc = Os.dc(s.window)
+    let _ = Os.copy(dc, x, y, w, h, s.front.dc, x, y, 0xCC0020u32)
+    let _ = Os.dc_free(s.window, dc)
+}
+
+fn Studio.find(s: Studio, x: f64, y: f64) -> (Part, u64) {
+    for z in s.zones { if z.box.has(x, y) { return (z.part, z.n) } }
+    (if y <= TITLE_H { Part.Title } else { Part.None }, 0)
+}
+pub fn Studio.moved(mut s: Studio, m: u64, x: f64, y: f64) needs { Os, std.Unsafe } {
+    if s.grabbed is .Some(from) {
+        let _ = Os.pointer(m)
+        s.x = get_i(m) - from.0
+        s.y = get_i(m + 4) - from.1
+        let _ = Os.place(s.window, 0i64, s.x, s.y, 0i32, 0i32, 0x15u32)
+        return
+    }
+    if !s.tracked {
+        wipe(m, 24)
+        put(m, 24u32)
+        put(m + 4, 2u32)
+        put_long(m + 8, s.window)
+        s.tracked = Os.track(m) != 0i32
+    }
+    let (part, n) = s.find(x, y)
+    if part == .Stage {
+        s.px = bound((x - 22.0) * 1.05, 30.0, 210.0)
+        s.py = bound((y - TITLE_H - 42.0) * 1.05, 40.0, 210.0)
+    }
+    let hand = part != .None && part != .Title && part != .Stage
+    let _ = Os.pointer_set(Os.pointer_load(0, if hand { 32649 } else { 32512 }))
+    if part != s.hover || n != s.hover_n { s.hover = part; s.hover_n = n; s.stale = true }
+}
+pub fn Studio.left(mut s: Studio) { s.tracked = false; if s.hover != .None { s.hover = .None; s.stale = true } }
+pub fn Studio.down(mut s: Studio, m: u64, x: f64, y: f64) needs { Os, std.Unsafe } {
+    let (part, _) = s.find(x, y)
+    if part != .Title { return }
+    let _ = Os.pointer(m)
+    s.grabbed = .Some((get_i(m) - s.x, get_i(m + 4) - s.y))
+    let _ = Os.capture(s.window)
+}
+/// What was pressed. The stage and the plays are answered here as well.
+pub fn Studio.up(mut s: Studio, x: f64, y: f64) -> (Part, u64) needs { Os } {
+    if s.grabbed is .Some(_) { s.grabbed = .None; let _ = Os.capture_end(); return (Part.None, 0) }
+    let (part, n) = s.find(x, y)
+    s.stale = true
+    if part == .Tab { s.tab = n }
+    else if part == .Stage { s.press = 1i32; s.doing = .Some(4) }
+    else if part == .Coat || part == .Chance { s.doing = .None }
+    else if part == .Quick || part == .Play {
+        s.doing = .Some(n)
+        if PLAYS[n] == .Swats { s.press = 3i32 } else { s.demo = PLAYS[n] }
+    }
+    (part, n)
+}

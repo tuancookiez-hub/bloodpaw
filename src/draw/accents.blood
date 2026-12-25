@@ -1,0 +1,216 @@
+/// Everything around the cat: its shadow, dashes where a paw lands, hearts, stars, letters and the ball of yarn.
+namespace paw
+
+fn Shape.shadow(s: Shape, g: Page) needs { Gdi, std.Unsafe } {
+    let (l, r) = (s.hips.dot(CAM_UP), s.chest.dot(CAM_UP))
+    let (x1, y1) = (s.hips.x + l * 0.23, BELOW * (s.hips.dot(CAM_NOSE) + l * 0.08))
+    let (x2, y2) = (s.chest.x + r * 0.23, BELOW * (s.chest.dot(CAM_NOSE) + r * 0.08))
+    let c = 0x042d201fu32
+    for i in 0..5u64 {
+        let w = 13.0 + i.to_f64() * 1.5
+        g.dot(c, least(x1, x2) - w, least(y1, y2) - w * 0.35, size_of(x1 - x2) + w * 2.0, size_of(y1 - y2) + w * 0.7)
+        for k in 0..4u64 {
+            let foot = s.paws[k]
+            if foot.dot(CAM_UP) > 14.0 { continue }
+            let size = 5.0 + i.to_f64() * 0.9
+            g.dot(c, foot.x - size, BELOW * foot.dot(CAM_NOSE) - size * 0.4, 2.0 * size, 0.8 * size)
+        }
+    }
+}
+
+/// Where a paw lands it splashes: drops fly out to all sides and get smaller.
+fn Shape.slap(s: Shape, g: Page, foot: V, power: f64, both: bool) needs { Gdi, std.Unsafe } {
+    let gx = foot.x + s.body.nose.x * 4.5
+    let gy = BELOW * (foot.dot(CAM_NOSE) + 4.5)
+    let out = 1.0 - power
+    let count: u64 = if both { 12 } else { 8 }
+    for k in 0..count {
+        let n = k.to_f64()
+        let angle = TAU * (n + 0.35 * std.f64.sin(n * 2.4)) / count.to_f64()
+        let far = (if both { 11.0 } else { 8.0 }) * (0.8 + 0.35 * std.f64.sin(n * 4.1)) + out * (10.0 + 7.0 * std.f64.sin(n * 1.7))
+        let high = (6.0 + 3.0 * std.f64.cos(n * 2.9)) * std.f64.sin(PI * limit(out * 1.15))
+        let r = (0.7 + 1.7 * sq(std.f64.sin(n * 1.9 + 0.6))) * (0.45 + 0.55 * power) * (if both { 1.2 } else { 1.0 })
+        let (x, y) = (gx + std.f64.cos(angle) * far, gy + std.f64.sin(angle) * far * 0.45 - high)
+        let alpha = 255.0 * limit(power * 2.2)
+        g.dot(ink(alpha, s.border), x - r - 0.5, y - r - 0.5, 2.0 * r + 1.0, 2.0 * r + 1.0)
+        g.dot(ink(alpha, s.liquid.base), x - r, y - r, 2.0 * r, 2.0 * r)
+        g.dot(ink(alpha * 0.8, s.liquid.wet), x - r * 0.55, y - r * 0.6, r * 0.6, r * 0.5)
+    }
+}
+
+fn Shape.meow(s: Shape, g: Page, alpha: f64) needs { Gdi, std.Unsafe } {
+    let bx = bound(s.head.x + 16.0, -60.0, 60.0)
+    let by = bound(s.head.y - 52.0, -128.0, -46.0) + sn(s.p.phase) * 1.5
+    let (fill, line) = (ink(near(250.0 * limit(alpha)), 0xfffdfau32), near(240.0 * limit(alpha)))
+    let edge = ink(line, 0x221c22u32)
+    let state = g.keep()
+    g.move_by(bx, by)
+    g.scale_by(0.86 + 0.14 * smooth(least(1.0, alpha * 1.6)))
+    // Two small dots lead to the head.
+    let tx = bound((s.head.x - bx) * 0.55, -18.0, 18.0)
+    g.dot(fill, tx * 0.60 - 3.5, 15.5, 7.0, 5.6)
+    g.ring(edge, 2.15, tx * 0.60 - 3.5, 15.5, 7.0, 5.6)
+    g.dot(fill, tx * 0.88 - 2.2, 23.2, 4.4, 3.8)
+    g.ring(edge, 2.15, tx * 0.88 - 2.2, 23.2, 4.4, 3.8)
+    let path = g.path()
+    let _ = Gdi.path_arc(path, -32.0f32, -13.5f32, 27.0f32, 27.0f32, 90.0f32, 180.0f32)
+    let _ = Gdi.path_arc(path, 5.0f32, -13.5f32, 27.0f32, 27.0f32, 270.0f32, 180.0f32)
+    let _ = Gdi.path_close(path)
+    g.paint_path(path, fill, edge, 2.15)
+    g.write(g.kit.arial, 11.5, true, ink(line, 0x1c161cu32), rect(-32.0, -12.5, 64.0, 27.0), 1i32, false, "MEOW!")
+    g.back(state)
+}
+
+fn Shape.snore(s: Shape, g: Page, alpha: f64) needs { Gdi, std.Unsafe } {
+    for k in 0..3u64 {
+        let u = fraction(s.beat * 0.32 + k.to_f64() / 3.0)
+        let seen = hold(u, 0.0, 0.18, 0.75, 1.0) * alpha
+        if seen <= 0.02 { continue }
+        g.write_at(g.kit.arial, 7.5 + u * 7.0, ink(near(195.0 * seen), 0x5e5a62u32), s.head.x + 16.0 + u * 15.0 + sn(u) * 1.8, s.head.y - 18.0 - u * 36.0, "Z")
+    }
+}
+
+priv fn heart(g: Page, x: f64, y: f64, size: f64, fill: u32, edge: u32) needs { Gdi, std.Unsafe } {
+    let state = g.keep()
+    g.move_by(x, y)
+    let path = g.path()
+    let s = size.to_f32()
+    let _ = Gdi.path_bezier(path, 0.0f32, s * 0.9f32, -s * 1.2f32, s * 0.1f32, -s * 1.15f32, -s * 0.85f32, 0.0f32, -s * 0.25f32)
+    let _ = Gdi.path_bezier(path, 0.0f32, -s * 0.25f32, s * 1.15f32, -s * 0.85f32, s * 1.2f32, s * 0.1f32, 0.0f32, s * 0.9f32)
+    let _ = Gdi.path_close(path)
+    g.paint_path(path, fill, edge, 1.1)
+    g.back(state)
+}
+fn Shape.love(s: Shape, g: Page, alpha: f64) needs { Gdi, std.Unsafe } {
+    for k in 0..3u64 {
+        let n = k.to_f64()
+        let u = fraction(s.p.phase * 0.55 + n * 0.333)
+        let seen = hold(u, 0.0, 0.16, 0.74, 1.0) * alpha
+        if seen <= 0.02 { continue }
+        let x = s.head.x + (if k == 0 { -19.0 } else if k == 1 { 21.0 } else { 14.0 }) + std.f64.sin(u * TAU + n) * 3.5
+        let y = s.head.y - 22.0 - u * 24.0 + (if k == 2 { 6.0 } else { 0.0 })
+        heart(g, x, y, 3.8 + std.f64.sin(u * PI) * 2.0, ink(near(limit(seen) * 245.0), if k != 1 { 0xff8ea2u32 } else { 0xe8bf48u32 }), ink(90.0 * seen, 0xffffffu32))
+    }
+    if alpha <= 0.5 { return }
+    // Small arcs beside the body: it purrs.
+    let c = ink(near(125.0 * fade(alpha, 0.5, 0.85)), 0x827e86u32)
+    let (mx, my) = ((s.hips.x + s.chest.x) * 0.5, (s.hips.y + s.chest.y) * 0.5 - 2.0)
+    for from in [152.0f64, -28.0] { for r in [25.0f64, 29.5] { g.arc(c, 1.45, 2i32, mx - r, my - r * 0.82, 2.0 * r, 1.64 * r, from, 56.0) } }
+}
+
+fn Shape.dizzy_stars(s: Shape, g: Page, alpha: f64) needs { Gdi, std.Unsafe } {
+    let cx = s.head.x * 0.65 + s.chest.x * 0.35
+    let top = least(s.head.y, s.chest.y)
+    let cy = least(top - 22.0, least(top, least(s.paws[0].y, s.paws[1].y)) - 12.0)
+    for k in 0..4u64 {
+        let angle = s.p.phase * 2.4 + k.to_f64() * PI * 0.5
+        let (x, y) = (cx + std.f64.cos(angle) * 22.0, cy + std.f64.sin(angle) * 7.5)
+        let outer = 4.3 * (0.82 + 0.22 * std.f64.sin(angle))
+        let a = near(240.0 * alpha * (0.72 + 0.28 * std.f64.sin(angle)))
+        let points: Vec<f32> = []
+        for i in 0..10u64 {
+            let turn = -PI * 0.5 + i.to_f64() * PI / 5.0
+            let r = if i % 2 == 0 { outer } else { outer * 0.44 }
+            points.push((x + std.f64.cos(turn) * r).to_f32())
+            points.push((y + std.f64.sin(turn) * r).to_f32())
+        }
+        g.shape(ink(a, 0xf4c842u32), ink(a * 0.55, 0xa87818u32), 0.9, false, points)
+    }
+}
+
+/// Shown while Windows shows its own busy pointer.
+fn Shape.spinner(s: Shape, g: Page, alpha: f64) needs { Gdi, std.Unsafe } {
+    let spot = if s.face.nose.z > 0.15 { s.head.add(s.face.project(0.0, 6.8, 17.2).times(s.head_size)) } else { s.head.add(CAM_UP.times(26.0)) }
+    let phase = fraction(s.beat * 1.25)
+    for k in 0..8u64 {
+        let angle = k.to_f64() * TAU / 8.0 - PI * 0.5
+        let weight = limit(1.0 - fraction(phase - k.to_f64() / 8.0) * 1.15)
+        let r = 1.15 + 0.75 * weight
+        let (x, y) = (spot.x + std.f64.cos(angle) * 4.8, spot.y + std.f64.sin(angle) * 4.8)
+        g.dot(ink(near((40.0 + 105.0 * weight) * alpha), 0x302a30u32), x - r - 0.55, y - r - 0.55, 2.0 * (r + 0.55), 2.0 * (r + 0.55))
+        g.dot(ink(near((65.0 + 190.0 * weight) * alpha), 0xffffffu32), x - r, y - r, 2.0 * r, 2.0 * r)
+    }
+}
+
+/// Three on each cheek, light with a dark edge, so that they show on the face and on any desktop. A cheek that is turned away has none.
+fn Shape.whiskers(s: Shape, g: Page) needs { Gdi, std.Unsafe } {
+    let h = s.head_size
+    for side in [-1.0f64, 1.0] { for i in 0..3u64 {
+        let n = i.to_f64() - 1.0
+        let root = s.face.project(14.5 * side, -4.6 - 1.7 * n, 9.5).times(h)
+        let seen = fade(root.z, 1.0, 7.0)
+        if seen < 0.1 { continue }
+        let sway = 0.9 * std.f64.sin(s.beat * 2.3 + n * 0.8 + side)
+        let far = (9.5 - 1.0 * size_of(n)) * seen
+        let a = s.head.add(root)
+        let b = s.head.add(s.face.project(side * (14.5 + 0.5 * far), -4.4 - 2.3 * n, 8.5).times(h))
+        let c = s.head.add(s.face.project(side * (14.5 + far), -5.0 - 3.4 * n + 0.6 * sway, 6.0).times(h))
+        let line = [a.x, a.y, a.x + (b.x - a.x) * 0.7, a.y + (b.y - a.y) * 0.7, b.x + (c.x - b.x) * 0.3, b.y + (c.y - b.y) * 0.3, c.x, c.y]
+        g.bezier(blend(s.liquid.deep, SOLID, if s.coat == BLOOD { 0.4 } else { 0.35 }), 0.75, 2i32, line)
+    } }
+}
+fn Shape.accents(s: Shape, g: Page) needs { Gdi, std.Unsafe } {
+    let p = s.p
+    s.whiskers(g)
+    if p.slap_l > 0.02 && p.slap_r > 0.02 { s.slap(g, s.grip(), most(p.slap_l, p.slap_r), true) }
+    else if p.slap_l > 0.02 { s.slap(g, s.paws[0], p.slap_l, false) }
+    else if p.slap_r > 0.02 { s.slap(g, s.paws[1], p.slap_r, false) }
+    if p.spinner > 0.02 { s.spinner(g, p.spinner) }
+    if p.snooze > 0.02 { s.snore(g, p.snooze) }
+    if p.hearts > 0.02 { s.love(g, p.hearts) }
+    if p.stars > 0.02 { s.dizzy_stars(g, p.stars) }
+    if p.call > 0.02 { s.meow(g, p.call) }
+}
+/// Between the front paws, where the yarn is held.
+pub fn Shape.grip(s: Shape) -> V { s.paws[0].add(s.paws[1]).times(0.5) }
+
+/// `side` is the size of the picture, which the ball must not leave.
+priv fn draw_yarn(g: Page, x: f64, y: f64, side: f64, unit: f64, now: f64) needs { Gdi, std.Unsafe } {
+    let edge = 13.0 * unit
+    let c = 0xffbe2d59u32
+    g.move_by(bound(x, edge, side - edge), bound(y, edge, side - edge))
+    g.scale_by(unit)
+    g.bezier(c, 1.7, 0i32, [0.0, 7.0, 10.0, 16.0, 13.0, -1.0, 23.0, 10.0])
+    let _ = Gdi.turn_by(g.g, (now * 136.0).to_f32(), 0i32)
+    g.dot(0xffffffffu32, -12.0, -12.0, 24.0, 24.0)
+    g.dot(0xffff69b4u32, -10.0, -10.0, 20.0, 20.0)
+    g.ring(c, 1.7, -10.0, -10.0, 20.0, 20.0)
+    for j in [-4.0f64, 0.0, 4.0] { g.bezier(c, 1.7, 0i32, [-8.0, j - 3.0, -4.0, j + 3.0, 3.0, j + 5.0, 8.0, j + 1.0]) }
+    g.arc(0xffffe4e1u32, 1.0, 0i32, -7.0, -8.0, 10.0, 15.0, 100.0, 150.0)
+}
+
+/// The pointer while the cat has it: it is drawn in, gone, and thrown out again to where the real one is. `x` and `y` are that place, `mx` and `my` the mouth.
+priv fn draw_pointer(g: Page, t: f64, x: f64, y: f64, mx: f64, my: f64, unit: f64, grain: f64, spit: u32) needs { Gdi, std.Unsafe } {
+    if t >= SHUT_AT - 0.03 && t < SPIT_AT { return }
+    let coming = t < SPIT_AT
+    let u = if coming { limit((t - SNAP_AT) / (SHUT_AT - 0.03 - SNAP_AT)) } else { limit((t - SPIT_AT) / (BACK_AT - SPIT_AT)) }
+    let from_mouth = if coming { 1.0 - u * u } else { 1.0 - (1.0 - u) * (1.0 - u) }
+    let high = if coming { 0.0 } else { 34.0 * unit * std.f64.sin(PI * u) }
+    // In a bow to the side, so that it is seen even when the real one is right below the mouth.
+    let bow = if coming { 0.0 } else { (if x < mx { -26.0 } else { 26.0 }) * unit * std.f64.sin(PI * u) }
+    let (px, py) = (lerp(mx, x, from_mouth) + bow, lerp(my, y, from_mouth) - high)
+    if !coming {
+        // Drops fly along with it.
+        for i in 0..9u64 {
+            let n = i.to_f64()
+            let far = limit(u * (0.75 + 0.35 * std.f64.sin(n * 3.1)))
+            let r = (1.0 + 0.9 * sq(std.f64.sin(n * 1.7 + 0.4))) * (1.0 - 0.65 * u) * unit
+            let dx = lerp(mx, x, far) + bow * 0.8 + std.f64.sin(n * 2.3) * 16.0 * u * unit
+            let dy = lerp(my, y, far) - high * 0.7 + (std.f64.cos(n * 1.9) * 9.0 * u + 16.0 * u * u) * unit
+            g.dot(ink(230.0 * (1.0 - u * u), spit), dx - r, dy - r, 2.0 * r, 2.0 * r)
+        }
+    }
+    let state = g.keep()
+    g.move_by(px, py)
+    let _ = Gdi.turn_by(g.g, (if coming { 200.0 * u } else { 720.0 * (1.0 - from_mouth) }).to_f32(), 0i32)
+    g.scale_by(grain * lerp(0.35, 1.0, from_mouth))
+    g.shape(0xffffffffu32, 0xff000000u32, 1.0, true, [0.5f32, 0.5, 0.5, 16.5, 4.2, 13.0, 6.6, 18.6, 9.2, 17.4, 6.8, 12.0, 11.8, 12.0])
+    if !coming {
+        // Still wet.
+        let wet = ink(235.0 * (1.0 - fade(u, 0.7, 1.0)), spit)
+        g.dot(wet, 0.5, 9.0, 4.6, 5.6)
+        g.dot(wet, 5.0, 12.5, 4.0, 5.0)
+        g.dot(wet, 3.4, 5.5, 3.2, 3.2)
+    }
+    g.back(state)
+}

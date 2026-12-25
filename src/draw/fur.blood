@@ -1,0 +1,103 @@
+/// The two cats with fur: a ragdoll, and a golden British shorthair. Fur is dull and soft where the blood cat is wet.
+namespace paw
+
+/// What makes the body of one cat different from another's: the length of its ears, the size of its head, neck and trunk, and its tail.
+@derive(Copy)
+pub struct Breed { ear: f64, head: f64, neck: f64, stout: f64, tail: f64, plume: f64 }
+pub fn Breed.of(coat: u64) -> Breed {
+    if coat == RAGDOLL { Breed { ear: 18.5, head: 1.0, neck: 11.6, stout: 1.0, tail: 4.2, plume: 2.8 } }
+    else if coat == SHORTHAIR { Breed { ear: 14.5, head: 1.06, neck: 12.6, stout: 1.06, tail: 5.2, plume: 0.3 } }
+    else { Breed { ear: 22.5, head: 1.0, neck: 11.0, stout: 1.0, tail: 4.3, plume: 0.0 } }
+}
+
+/// Flat colour, with one soft shade on the side away from the light.
+fn Shape.soft(s: Shape, base: u32, left: f64, up: f64, near: f64) -> u32 {
+    let light = 0.34 * left + 0.66 * up + 0.67 * near
+    blend(blend(base, s.liquid.deep, fade(light, 0.55, -0.35) * 0.26), 0xfffff9eeu32, fade(light, 0.70, 1.0) * 0.12)
+}
+
+fn Shape.furry(s: Shape, q: V, id: i32, left: f64, up: f64, near: f64) -> u32 {
+    let doll = s.coat == RAGDOLL
+    let l = s.liquid
+    let (dark, pale) = if doll { (0xff5b4037u32, 0xfffffaf2u32) } else { (0xff9c6237u32, 0xfffff1d9u32) }
+    if id == SKULL { return s.furry_face(s.face.inverse(q.sub(s.head)).times(1.0 / s.head_size), left, up, near) }
+    if id == EAR {
+        let t = s.face.inverse(q.sub(s.head)).times(1.0 / s.head_size)
+        if s.inside_ear(t) { return l.ear }
+        return s.soft(if doll { blend(0xff8a6757u32, dark, fade(t.y, 9.0, 17.0)) } else { l.base }, left, up, near)
+    }
+    if id >= TAIL && id < POOL {
+        let u = (id - TAIL).to_f64() / PARTS.to_f64()
+        // The shorthair's has clear rings and a dark tip.
+        return s.soft(if doll { blend(0xff8a6757u32, dark, fade(u, 0.0, 0.35)) } else if u > 0.86 || (u > 0.30 && fraction(u * 5.0) < 0.30) { dark } else { l.base }, left, up, near)
+    }
+    if id >= LEG {
+        // White mittens on the ragdoll, cream socks on the shorthair, with an edge that bends with the paw.
+        let leg = ((id - LEG) % 4i32).to_u64()
+        let along = q.sub(s.paws[leg]).length()
+        let sock = fade(along, 11.5, 9.0)
+        return s.soft(if doll { blend(l.base, pale, fade(along, 17.0, 9.0)) } else { blend(l.base, pale, if leg < 2 { sock } else { sock * 0.9 }) }, left, up, near)
+    }
+    let normal = v(-left, -up, near)
+    let (back, front) = (normal.dot(s.body.up), normal.dot(s.body.nose))
+    let rel = q.sub(s.hips)
+    let u = rel.dot(s.body.transform(s.forward)) / s.length
+    let bib = most(fade(back, -0.10, -0.45), fade(front, 0.52, 0.72) * fade(u, 0.75, 1.0))
+    let coat = if doll { blend(l.base, 0xffc9a88du32, 0.75 * fade(back, 0.30, 0.95) * fade(u, 1.1, 0.1)) } else { l.base }
+    s.soft(blend(coat, pale, bib), left, up, near)
+}
+
+/// The face is small and sits high: nose and mouth right below the eyes.
+fn Shape.furry_face(s: Shape, t: V, left: f64, up: f64, near: f64) -> u32 {
+    let doll = s.coat == RAGDOLL
+    let l = s.liquid
+    let p = s.p
+    let ax = size_of(t.x)
+    let dark = if doll { 0xff2a1a17u32 } else { 0xff3a211au32 }
+    let tone = if doll {
+        // A dark mask, parted by a white blaze that opens into a white muzzle.
+        let half = if t.y > 0.0 { lerp(1.9, 0.5, limit(t.y / 13.0)) } else { 1.9 + 0.10 * t.y * t.y }
+        let mask = fade(ax, half - 0.35, half + 0.35) * fade(t.z, -6.0, 3.0) * fade(sq(ax - 7.5) / 170.0 + sq(t.y - 3.0) / 175.0, 1.15, 0.80)
+        blend(blend(l.base, 0xfffffaf2u32, fade(t.z, 2.0, 7.0)), blend(0xff5b4037u32, 0xff8a6757u32, fade(t.y, -1.0, -8.0)), mask)
+    } else {
+        // Three short lines on the forehead and a cream muzzle.
+        let mark = t.z > 3.0 && t.y > 6.2 && (ax < 0.13 * (t.y - 5.0) || size_of(ax - 3.9 - 0.18 * t.y) < 0.15 * (t.y - 6.6))
+        if mark { 0xff9c6237u32 } else { blend(l.base, 0xfffff1d9u32, fade(sq(t.x / 9.2) + sq((t.y + 7.6) / 5.0), 1.08, 0.92) * fade(t.z, 2.0, 6.0)) }
+    }
+    let base = s.soft(tone, left, up, near)
+    if t.z < 3.5 { return base }
+    let eye = if t.x > 0.0 { s.left_eye } else { s.right_eye }
+    let (u, h, r) = ((t.x - eye.x) * 1.035, t.y - eye.y, s.eye_size)
+    if size_of(u) < r + 1.0 && size_of(h) < r + 1.0 {
+        let lid = if doll { 0xffbfe0f7u32 } else { dark }
+        if p.dizzy > 0.12 {
+            let d = std.f64.sqrt(u * u + h * h)
+            if d < r && std.f64.cos(std.f64.atan2(h, u) - d * 2.8 + p.phase * TAU) > 0.03 { return lid }
+        } else if p.open < 0.19 || p.happy > 0.67 {
+            let arc = (1.2 - 2.2 * u * u / (r * r)) * (if p.happy > 0.5 { 1.0 } else { -1.0 })
+            if size_of(u) < r * 0.96 && size_of(h - arc) < 1.05 { return lid }
+        } else {
+            let open = bound(p.open * (1.0 - 0.65 * p.happy), 0.14, 1.1)
+            let d = std.f64.sqrt(u * u + sq(h / open))
+            if d < r {
+                if sq(u - 1.5) + sq(h - 1.8) < 2.6 * open || sq(u + 1.6) + sq(h + 1.5) < 0.6 * open { return 0xffffffffu32 }
+                // A bright ring around a wide pupil.
+                return blend(0xff171016u32, blend(l.eye, 0xffffffffu32, limit(-h / r) * 0.40), fade(d, r - 1.75, r - 1.35))
+            }
+        }
+    }
+    let gape = 1.0 + 1.3 * most(0.0, p.mouth - 1.0)
+    if p.mouth > 0.08 && ax < 6.0 * gape && t.y < -2.0 {
+        let y = (t.y + 7.0) / p.mouth
+        if t.x * t.x / (18.0 * gape * gape) + y * y / 14.0 < 1.0 { return if y < -1.0 + 0.1 * t.x * t.x { 0xffef8f94u32 } else { 0xff5b2329u32 } }
+    }
+    if ax < 3.6 && t.y < -1.8 && t.y > -7.2 {
+        if t.y > -4.1 && t.y < -2.1 && ax < (t.y + 4.25) * 0.94 && ax < 1.7 { return if doll { 0xffe98f8au32 } else { 0xffc4694fu32 } }
+        if p.mouth < 0.13 && size_of(t.y + 4.3 + p.smile * 0.58 - 0.42 * sq(ax - 1.55)) < 0.46 && ax < 3.0 { return dark }
+    }
+    if t.y < -0.8 && t.y > -9.0 && ax > 8.0 {
+        let d = sq(ax - 12.8) / 15.0 + sq(t.y + 4.6) / 4.2
+        if d < 1.0 { return blend(base, 0xffff8c92u32, (0.22 + 0.44 * p.blush) * (1.0 - d * d)) }
+    }
+    base
+}

@@ -1,0 +1,60 @@
+/// How the cat holds itself at one moment, without its size on the screen or its place on the desktop.
+namespace paw
+
+/// What the cat is doing.
+@derive(Copy, Eq)
+pub enum Act { None, Idle, Walk, Run, PawLeft, PawRight, PawBoth, Stretch, Loading, Roll, Meow, Purr, Tumble, Sit, LieDown, Sleep, Wake, Wash, Knead, Swats, Type, Gulp, Leap }
+
+@derive(Copy)
+pub struct Posture {
+    offset: V = V { x: 0.0, y: 0.0, z: 0.0 }
+    hips: V = V { x: 0.0, y: 28.0, z: -16.5 }
+    chest: V = V { x: 0.0, y: 29.5, z: 14.0 }
+    head: V = V { x: 0.0, y: 53.0, z: 23.0 }
+    yaw: f64 = 0.0, pitch: f64 = 0.0, roll: f64 = 0.0, pivot: f64 = 0.0, scale: f64 = 1.0, hip_tilt: f64 = 0.0, chest_tilt: f64 = 0.0
+    // Turn, nod and tilt of the head.
+    look: V = V { x: 0.0, y: 0.0, z: 0.0 }
+    // Where the feet stand: front left, front right, back left, back right.
+    fl: V = V { x: 10.0, y: 0.0, z: 17.0 }
+    fr: V = V { x: -10.0, y: 0.0, z: 17.0 }
+    bl: V = V { x: 10.0, y: 0.0, z: -17.0 }
+    br: V = V { x: -10.0, y: 0.0, z: -17.0 }
+    curl_fl: f64 = 0.0, curl_fr: f64 = 0.0, curl_bl: f64 = 0.0, curl_br: f64 = 0.0
+    ear_l: f64 = 0.0, ear_r: f64 = 0.0, spread_l: f64 = 0.0, spread_r: f64 = 0.0
+    tail_rise: f64 = 0.873, tail_side: f64 = 0.0, bend: f64 = 0.83, hook: f64 = 0.0, ripple: f64 = 0.0, wave: f64 = 0.0, ground: f64 = 1.0
+    open: f64 = 1.0, gaze_x: f64 = 0.0, gaze_y: f64 = 0.0, happy: f64 = 0.0, dizzy: f64 = 0.0, mouth: f64 = 0.0
+    snooze: f64 = 0.0, hearts: f64 = 0.0, stars: f64 = 0.0, slap_l: f64 = 0.0, slap_r: f64 = 0.0, call: f64 = 0.0, spinner: f64 = 0.0, phase: f64 = 0.0
+    smile: f64 = 0.0, blush: f64 = 0.0, spark: f64 = 0.0, tilt_tip: f64 = 0.0
+    // Full cheeks, and how much of the belly is turned up.
+    cheeks: f64 = 0.0, tummy: f64 = 0.0
+}
+/// Standing still, which every other posture starts from.
+pub fn Posture.stand() -> Posture { Posture {} }
+pub fn Posture.foot(p: Posture, i: u64) -> V { if i == 0 { p.fl } else if i == 1 { p.fr } else if i == 2 { p.bl } else { p.br } }
+pub fn Posture.curl(p: Posture, i: u64) -> f64 { if i == 0 { p.curl_fl } else if i == 1 { p.curl_fr } else if i == 2 { p.curl_bl } else { p.curl_br } }
+pub fn Posture.put(mut p: Posture, i: u64, at: V) { if i == 0 { p.fl = at } else if i == 1 { p.fr = at } else if i == 2 { p.bl = at } else { p.br = at } }
+pub fn Posture.put_curl(mut p: Posture, i: u64, c: f64) { if i == 0 { p.curl_fl = c } else if i == 1 { p.curl_fr = c } else if i == 2 { p.curl_bl = c } else { p.curl_br = c } }
+pub fn Posture.ears(mut p: Posture, fold: f64, splay: f64) { p.ear_l = fold; p.ear_r = fold; p.spread_l = splay; p.spread_r = splay }
+pub fn Posture.tail(mut p: Posture, rise: f64, angle: f64, curl: f64, arc: f64) { p.tail_rise = rise; p.tail_side = angle; p.bend = curl; p.hook = arc }
+
+pub fn Posture.mix(a: Posture, b: Posture, t: f64) -> Posture { a.mix_tail(b, t, t) }
+/// The tail may be ahead of the body or behind it.
+pub fn Posture.mix_tail(a: Posture, b: Posture, t: f64, tail: f64) -> Posture {
+    if t >= 1.0 && tail >= 1.0 { return b }
+    if t <= 0.0 && tail <= 0.0 { return a }
+    Posture {
+        offset: a.offset.mix(b.offset, t), hips: a.hips.mix(b.hips, t), chest: a.chest.mix(b.chest, t), head: a.head.mix(b.head, t), look: a.look.mix(b.look, t)
+        fl: a.fl.mix(b.fl, t), fr: a.fr.mix(b.fr, t), bl: a.bl.mix(b.bl, t), br: a.br.mix(b.br, t)
+        yaw: a.yaw + short_way(b.yaw - a.yaw) * t, pitch: a.pitch + short_way(b.pitch - a.pitch) * t, roll: a.roll + short_way(b.roll - a.roll) * t
+        pivot: lerp(a.pivot, b.pivot, t), scale: lerp(a.scale, b.scale, t), hip_tilt: lerp(a.hip_tilt, b.hip_tilt, t), chest_tilt: lerp(a.chest_tilt, b.chest_tilt, t)
+        curl_fl: lerp(a.curl_fl, b.curl_fl, t), curl_fr: lerp(a.curl_fr, b.curl_fr, t), curl_bl: lerp(a.curl_bl, b.curl_bl, t), curl_br: lerp(a.curl_br, b.curl_br, t)
+        ear_l: lerp(a.ear_l, b.ear_l, t), ear_r: lerp(a.ear_r, b.ear_r, t), spread_l: lerp(a.spread_l, b.spread_l, t), spread_r: lerp(a.spread_r, b.spread_r, t)
+        tail_rise: lerp(a.tail_rise, b.tail_rise, tail), tail_side: lerp(a.tail_side, b.tail_side, tail), bend: lerp(a.bend, b.bend, tail), hook: lerp(a.hook, b.hook, tail)
+        ripple: lerp(a.ripple, b.ripple, tail), wave: lerp(a.wave, b.wave, tail), ground: lerp(a.ground, b.ground, tail)
+        open: lerp(a.open, b.open, t), gaze_x: lerp(a.gaze_x, b.gaze_x, t), gaze_y: lerp(a.gaze_y, b.gaze_y, t), happy: lerp(a.happy, b.happy, t), dizzy: lerp(a.dizzy, b.dizzy, t), mouth: lerp(a.mouth, b.mouth, t)
+        snooze: lerp(a.snooze, b.snooze, t), hearts: lerp(a.hearts, b.hearts, t), stars: lerp(a.stars, b.stars, t), slap_l: lerp(a.slap_l, b.slap_l, t), slap_r: lerp(a.slap_r, b.slap_r, t)
+        call: lerp(a.call, b.call, t), spinner: lerp(a.spinner, b.spinner, t), phase: lerp(a.phase, b.phase, t)
+        smile: lerp(a.smile, b.smile, t), blush: lerp(a.blush, b.blush, t), spark: lerp(a.spark, b.spark, t), tilt_tip: lerp(a.tilt_tip, b.tilt_tip, t)
+        cheeks: lerp(a.cheeks, b.cheeks, t), tummy: lerp(a.tummy, b.tummy, t)
+    }
+}

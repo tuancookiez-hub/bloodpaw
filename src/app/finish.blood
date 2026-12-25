@@ -1,0 +1,44 @@
+/// `--finish`: the compiler cannot put an icon or sounds into a program, so the program does it with a copy of itself.
+namespace paw
+
+priv fn word_at(b: Vec<u8>, i: u64) -> u64 { b[i].to_u64() | (b[i + 1].to_u64() << 8) }
+priv fn long_at(b: Vec<u8>, i: u64) -> u64 { word_at(b, i) | (word_at(b, i + 2) << 16) }
+
+priv fn finish(m: u64, assets: str, out: str) -> bool needs { Os, std.sys.Stdio, std.Unsafe } {
+    let _ = Os.module_file(0, m + 2048, 1000u32)
+    let own = get_text(m + 2048, 1000)
+    let program = read_file(m, own)
+    if program.len() < 1024 { std.sys.Stdio.eprintln("Could not read $own"); return false }
+    // 2 instead of 3: an app of its own, without a console window.
+    let kind = long_at(program, 0x3C) + 92
+    program[kind] = 2u8
+    if !write_file(m, out, program) { std.sys.Stdio.eprintln("Could not write $out"); return false }
+
+    let _ = put_text(m + 1024, 1000, out)
+    let h = Os.parts_begin(m + 1024, 0i32)
+    let good = h != 0
+    let icon = read_file(m, "$assets\\cat.ico")
+    if icon.len() < 6 { std.sys.Stdio.eprintln("No cat.ico in $assets"); return false }
+    let count = word_at(icon, 4)
+    // The list of the icon's sizes: as in the file, but with numbers instead of places.
+    let list = icon.slice(0, 6)
+    for i in 0..count {
+        let e = 6 + i * 16
+        let (size, at) = (long_at(icon, e + 8), long_at(icon, e + 12))
+        let one = icon.slice(at, at + size)
+        good = good && Os.part_put(h, 3, i + 1, 1033u16, one.view_of(), size.to_u32()) != 0i32
+        list.append_move(icon.slice(e, e + 12))
+        list.push((i + 1).to_u8())
+        list.push(0u8)
+    }
+    good = good && Os.part_put(h, 14, 1, 1033u16, list.view_of(), list.len().to_u32()) != 0i32
+    for i in 0..SOUNDS.len() {
+        let wav = read_file(m, "$assets\\${SOUNDS[i]}.wav")
+        // Plain samples of 16 bits, with the sound right behind the first 44 bytes.
+        if wav.len() < 48 || long_at(wav, 36) != 0x61746164 || word_at(wav, 34) != 16 { std.sys.Stdio.eprintln("${SOUNDS[i]}.wav is not what it should be"); return false }
+        good = good && Os.part_put(h, 10, 101 + i, 1033u16, wav.view_of(), wav.len().to_u32()) != 0i32
+    }
+    good = good && Os.parts_end(h, 0i32) != 0i32
+    std.sys.Stdio.eprintln(if good { "$out is ready" } else { "Windows refused: ${Os.error()}" })
+    good
+}

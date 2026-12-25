@@ -1,0 +1,129 @@
+/// Which sound belongs to what the cat does.
+namespace paw
+
+/// In the program under the numbers from 101 on, in this order.
+priv const SOUNDS: Vec<str> = ["meow", "chirp", "pat", "tap", "both", "rub", "drop", "roll", "fall", "purr", "key1", "key2", "key3", "key4", "key5", "space", "rolled", "gulp", "spit", "purred"]
+priv const MEOW: i32 = 0
+priv const CHIRP: i32 = 1
+priv const PAT: i32 = 2
+priv const TAP: i32 = 3
+priv const BOTH: i32 = 4
+priv const RUB: i32 = 5
+priv const DROP: i32 = 6
+priv const ROLL: i32 = 7
+priv const FALL: i32 = 8
+priv const PURR: i32 = 9
+priv const KEY: u64 = 10
+priv const ROLLED: i32 = 16
+priv const GULP: i32 = 17
+priv const SPIT: i32 = 18
+priv const PURRED: i32 = 19
+/// So many keys can ring at the same time.
+priv const VOICES: u64 = 4
+priv const LEVELS: [i32; 5] = [0, 15, 35, 65, 100]
+
+/// `at` has every sound as it is played now, `raw` as it came with the program. In a test nothing is heard and `heard` keeps the list.
+pub struct Sounds { level: i32, silent: bool, heard: Vec<bool>, raw: Vec<u64>, at: Vec<u64>, size: Vec<u64>, before: Act, playing: i32, last_pat: f64, last_voice: f64, asleep_at: f64, voices: Vec<u64>, turn: u64, typed: u64, refused: bool }
+
+pub fn Sounds.open(silent: bool) -> Sounds needs { Os } {
+    let s = Sounds { level: 0i32, silent, heard: Vec.filled<bool>(SOUNDS.len(), false), raw: [], at: [], size: [], before: .None, playing: -1i32, last_pat: -1.0, last_voice: -1.0, asleep_at: 0.0, voices: [], turn: 0, typed: 0, refused: false }
+    for i in 0..SOUNDS.len() {
+        let part = Os.part(0, 101 + i, 10)
+        let n: u64 = if part == 0 { 0 } else { Os.part_size(0, part).to_u64() }
+        s.size.push(n)
+        s.raw.push(if n == 0 { 0 } else { Os.part_at(Os.part_load(0, part)) })
+        s.at.push(if n == 0 { 0 } else { Os.memory(n) })
+    }
+    s
+}
+pub fn Sounds.complete(s: Sounds) -> bool { !s.size.contains(0) }
+pub fn Sounds.set(mut s: Sounds, level: i32) needs { Os, std.Unsafe } {
+    s.stop()
+    s.level = level
+    for i in 0..SOUNDS.len() {
+        let (from, to, n) = (s.raw[i], s.at[i], s.size[i])
+        let k: u64 = 0
+        // The first 44 bytes say what kind of sound it is.
+        while k + 1 < n {
+            let w = get_short(from + k)
+            if k >= 44 {
+                let a = w.to_i32()
+                if a >= 32768i32 { a = a - 65536i32 }
+                w = (a * level / 100i32).to_u16()
+            }
+            put_short(to + k, w)
+            k = k + 2
+        }
+    }
+}
+pub fn Sounds.stop(mut s: Sounds) needs { Os } {
+    if s.playing >= 0i32 && !s.silent { let _ = Os.sound(0, 0, 0u32) }
+    s.playing = -1i32
+    s.before = .None
+}
+fn Sounds.play(mut s: Sounds, what: i32) needs { Os } {
+    let i = what.to_u64()
+    if s.level == 0i32 || s.at[i] == 0 { return }
+    s.heard[i] = true
+    s.playing = what
+    // From memory, at once, and nothing instead when it cannot be played. Rolling and purring go on until something else is played.
+    if !s.silent { let _ = Os.sound(s.at[i], 0, if what == ROLL || what == RUB || what == PURR { 15u32 } else { 7u32 }) }
+}
+/// The keys that were just hit. They have lines of their own to the speaker, which are open only while the cat types: one key does not cut off
+/// the last, nor another sound.
+pub fn Sounds.keys(mut s: Sounds, struck: u32, typing: bool) needs { Os, std.Unsafe } {
+    if !typing || s.level == 0i32 {
+        for h in s.voices { let _ = Os.line_reset(get_long(h)); let _ = Os.line_unprepare(get_long(h), h + 8, 48u32); let _ = Os.line_close(get_long(h)); Os.memory_free(h) }
+        s.voices = []
+        s.refused = false
+        return
+    }
+    for i in 0..KEYS {
+        if (struck >> i.to_u32()) & 1u32 == 0u32 { continue }
+        s.typed = s.typed + 1
+        let n = KEY + (if i == SPACE { 5 } else { (i * 3 + i / 10) % 5 })
+        if s.silent || s.voices.len() == 0 || s.at[n] == 0 { continue }
+        s.turn = (s.turn + 1) % s.voices.len()
+        let v = s.voices[s.turn]
+        let (line, head) = (get_long(v), v + 8)
+        let _ = Os.line_reset(line)
+        let _ = Os.line_unprepare(line, head, 48u32)
+        wipe(head, 48)
+        put_long(head, s.at[n] + 44)
+        put(head + 8, (s.size[n] - 44).to_u32())
+        let _ = Os.line_prepare(line, head, 48u32)
+        let _ = Os.line_write(line, head, 48u32)
+    }
+    // One line for each picture, so that opening them does not hold up the cat.
+    if !s.silent && !s.refused && s.voices.len() < VOICES {
+        let v = Os.memory(96)
+        wipe(v, 96)
+        // One channel, 24000 samples a second of 16 bits.
+        put(v + 64, 0x10001u32)
+        put(v + 68, 24000u32)
+        put(v + 72, 48000u32)
+        put(v + 76, 0x100002u32)
+        if Os.line_open(v, 0xFFFFFFFFu32, v + 64, 0, 0, 0u32) == 0u32 { s.voices.push(v) } else { Os.memory_free(v); s.refused = true }
+    }
+}
+/// 1 when the pointer goes down, 2 when it comes out again.
+pub fn Sounds.bite(mut s: Sounds, what: i32) needs { Os } { if what != 0i32 { s.play(if what == 1i32 { GULP } else { SPIT }) } }
+pub fn Sounds.follow(mut s: Sounds, state: Act, now: f64, orange: bool, hit: i32, said: bool) needs { Os } {
+    let voice = said
+    if state != s.before {
+        let was = s.before
+        if s.playing == ROLL { s.play(ROLLED) } else if s.playing == PURR { s.play(PURRED) }
+        if was == .Stretch && state != .Tumble { s.play(DROP) }
+        if state == .Stretch { s.play(RUB) }
+        else if state == .Tumble { s.play(FALL) }
+        else if state == .Roll { s.play(ROLL) }
+        else if state == .Purr { s.play(PURR) }
+        else if state == .Sleep { s.asleep_at = now; s.play(PURR) }
+        else if state == .Meow { voice = true }
+        s.before = state
+    }
+    // It purrs itself to sleep, and then it is quiet.
+    if state == .Sleep && s.playing == PURR && now - s.asleep_at > 14.0 { s.play(PURRED) }
+    if hit > 0i32 && now - s.last_pat > 0.105 { s.last_pat = now; s.play(if hit == 3i32 { BOTH } else if hit == 2i32 { TAP } else { PAT }) }
+    if voice && now - s.last_voice > 0.52 { s.last_voice = now; s.play(if orange { CHIRP } else { MEOW }) }
+}

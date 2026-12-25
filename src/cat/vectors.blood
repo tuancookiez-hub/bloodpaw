@@ -1,0 +1,69 @@
+/// Points, turned axes and soft steps.
+/// The cat's own space: x points to its left, y up, z to its nose. After `CAMERA` z is the depth, larger towards the viewer.
+namespace paw
+
+@derive(Copy)
+pub struct V { x: f64, y: f64, z: f64 }
+priv const VX: V = V { x: 1.0, y: 0.0, z: 0.0 }
+priv const VY: V = V { x: 0.0, y: 1.0, z: 0.0 }
+priv const VZ: V = V { x: 0.0, y: 0.0, z: 1.0 }
+priv const V0: V = V { x: 0.0, y: 0.0, z: 0.0 }
+
+@inline priv fn v(x: f64, y: f64, z: f64) -> V { V { x, y, z } }
+@inline pub fn V.add(a: V, b: V) -> V { V { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+@inline pub fn V.sub(a: V, b: V) -> V { V { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+@inline pub fn V.times(a: V, t: f64) -> V { V { x: a.x * t, y: a.y * t, z: a.z * t } }
+@inline pub fn V.dot(a: V, b: V) -> f64 { a.x * b.x + a.y * b.y + a.z * b.z }
+@inline pub fn V.squared(a: V) -> f64 { a.x * a.x + a.y * a.y + a.z * a.z }
+@inline pub fn V.length(a: V) -> f64 { std.f64.sqrt(a.squared()) }
+/// One long, or `other` when there is no direction.
+pub fn V.unit(a: V, other: V) -> V { let d = a.length(); if d < 0.0000001 { other } else { a.times(1.0 / d) } }
+pub fn V.cross(a: V, b: V) -> V { V { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x } }
+/// Without the part along `normal`.
+pub fn V.reject(a: V, normal: V) -> V { a.sub(normal.times(a.dot(normal))) }
+@inline pub fn V.mix(a: V, b: V, t: f64) -> V { a.add(b.sub(a).times(t)) }
+priv fn curve(a: V, b: V, c: V, t: f64) -> V { a.mix(b, t).mix(b.mix(c, t), t) }
+
+@derive(Copy)
+pub struct Axes { side: V, up: V, nose: V }
+/// How much of a step away from the viewer, and of a step up, is seen. The camera looks down by 22 degrees.
+priv const BELOW: f64 = 0.374606593415912
+priv const ACROSS: f64 = 0.927183854566787
+priv const CAM_UP: V = V { x: 0.0, y: -0.927183854566787, z: 0.374606593415912 }
+priv const CAM_NOSE: V = V { x: 0.0, y: 0.374606593415912, z: 0.927183854566787 }
+priv const CAMERA: Axes = Axes { side: V { x: 1.0, y: 0.0, z: 0.0 }, up: V { x: 0.0, y: -0.927183854566787, z: 0.374606593415912 }, nose: V { x: 0.0, y: 0.374606593415912, z: 0.927183854566787 } }
+
+pub fn Axes.project(a: Axes, x: f64, y: f64, z: f64) -> V { a.side.times(x).add(a.up.times(y)).add(a.nose.times(z)) }
+pub fn Axes.transform(a: Axes, p: V) -> V { a.project(p.x, p.y, p.z) }
+@inline pub fn Axes.inverse(a: Axes, p: V) -> V { V { x: p.dot(a.side), y: p.dot(a.up), z: p.dot(a.nose) } }
+pub fn Axes.turn(a: Axes, yaw: f64, nod: f64, tilt: f64) -> Axes {
+    let (sy, cy, sn, cn, st, ct) = (std.f64.sin(yaw), std.f64.cos(yaw), std.f64.sin(nod), std.f64.cos(nod), std.f64.sin(tilt), std.f64.cos(tilt))
+    let dir = a.side.times(sy).add(a.nose.times(cy))
+    let across = a.side.times(cy).sub(a.nose.times(sy))
+    let normal = a.up.times(cn).add(dir.times(sn))
+    Axes { side: across.times(ct).add(normal.times(st)), up: normal.times(ct).sub(across.times(st)), nose: dir.times(cn).sub(a.up.times(sn)) }
+}
+
+priv const TAU: f64 = 6.283185307179586
+priv const PI: f64 = 3.141592653589793
+@inline priv fn least(a: f64, b: f64) -> f64 { if a < b { a } else { b } }
+@inline priv fn most(a: f64, b: f64) -> f64 { if a > b { a } else { b } }
+@inline priv fn size_of(a: f64) -> f64 { std.f64.abs(a) }
+@inline priv fn bound(x: f64, lo: f64, hi: f64) -> f64 { most(lo, least(x, hi)) }
+@inline priv fn limit(x: f64) -> f64 { if x < 0.0 { 0.0 } else if x > 1.0 { 1.0 } else { x } }
+@inline priv fn lerp(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
+@inline priv fn smooth(x: f64) -> f64 { let t = limit(x); t * t * (3.0 - 2.0 * t) }
+/// From 0 at `a` to 1 at `b`. `b` may lie before `a`.
+@inline priv fn fade(t: f64, a: f64, b: f64) -> f64 { smooth((t - a) / (b - a)) }
+/// Rises from `a` to `b`, stays, and falls from `c` to `d`.
+priv fn hold(t: f64, a: f64, b: f64, c: f64, d: f64) -> f64 { fade(t, a, b) * fade(t, d, c) }
+priv fn bump(t: f64, middle: f64, radius: f64) -> f64 { smooth(1.0 - size_of(t - middle) / radius) }
+priv fn fraction(t: f64) -> f64 { t - std.f64.floor(t) }
+/// The same angle, the short way round.
+priv fn short_way(t: f64) -> f64 { t - TAU * std.f64.round_ties_even(t / TAU) }
+priv fn follow(rate: f64, dt: f64) -> f64 { 1.0 - std.f64.exp(-rate * dt) }
+priv fn lift(t: f64) -> f64 { std.f64.sin(PI * limit(t)) }
+/// Sine and cosine of whole turns.
+priv fn sn(turns: f64) -> f64 { std.f64.sin(TAU * turns) }
+priv fn cs(turns: f64) -> f64 { std.f64.cos(TAU * turns) }
+priv fn sign_of(x: f64) -> f64 { if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 } }

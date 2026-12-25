@@ -1,0 +1,137 @@
+/// The blood cat is a liquid: smooth and dark at its rim, lit through from below, with sharp wet lights. This is the colour of every dot.
+namespace paw
+
+priv const SOLID: u32 = 0xff000000
+priv const COATS: u64 = 3
+priv const BLOOD: u64 = 0
+priv const RAGDOLL: u64 = 1
+priv const SHORTHAIR: u64 = 2
+
+@inline priv fn blend(a: u32, b: u32, f: f64) -> u32 {
+    let w = (255.0 * limit(f) + 0.5).to_u32()
+    let u = 255u32 - w
+    let r = (((a >> 16u32) & 255u32) * u + ((b >> 16u32) & 255u32) * w + 127u32) / 255u32
+    let g = (((a >> 8u32) & 255u32) * u + ((b >> 8u32) & 255u32) * w + 127u32) / 255u32
+    let l = ((a & 255u32) * u + (b & 255u32) * w + 127u32) / 255u32
+    SOLID | (r << 16u32) | (g << 8u32) | l
+}
+priv fn pick(coat: u64, all: [u32; 3]) -> u32 { SOLID | all[coat] }
+@inline priv fn sq(x: f64) -> f64 { x * x }
+
+/// `deep` where it is thick, `base`, `glow` where light comes through, `wet` for the sharp lights.
+/// For fur they are its shade, its colour, its light and white.
+@derive(Copy)
+pub struct Liquid { deep: u32, base: u32, glow: u32, wet: u32, eye: u32, ear: u32, border: u32 }
+pub fn Liquid.of(c: u64) -> Liquid {
+    Liquid {
+        deep: pick(c, [0x3a0308u32, 0xb08f7d, 0xb8743f])
+        base: pick(c, [0x8f0b17u32, 0xf6e8d5, 0xf0b56c])
+        glow: pick(c, [0xe0323du32, 0xfffaf2, 0xfeebd1])
+        wet: pick(c, [0xffd9d6u32, 0xffffff, 0xfff6ea])
+        eye: pick(c, [0x0b0407u32, 0x4fb4f5, 0xe8a63a])
+        ear: pick(c, [0xe0606cu32, 0xf2a7a0, 0xffb7a0])
+        border: pick(c, [0xf6f6f3u32, 0x7d5f55, 0xf6f6f3])
+    }
+}
+
+fn Shape.colours(mut s: Shape) {
+    // The eyes are all black, so the eyes themselves wander.
+    let turn = s.p.gaze_x * 0.17
+    let apart = 0.48
+    let y = 1.9 + bound(s.p.gaze_y, -1.0, 1.0) * 1.5
+    let h = std.f64.sqrt(1.0 - y * y / (HEAD_H * HEAD_H))
+    s.eye_size = (if s.coat == BLOOD { 6.2 } else { 5.9 }) + 0.25 * s.p.spark
+    s.left_eye = v(HEAD_W * h * std.f64.sin(apart + turn), y, HEAD_D * h * std.f64.cos(apart + turn))
+    s.right_eye = v(HEAD_W * h * std.f64.sin(turn - apart), y, HEAD_D * h * std.f64.cos(turn - apart))
+}
+
+/// `left`, `up` and `near` say where the surface looks to.
+fn Shape.gloss(s: Shape, base: u32, left: f64, up: f64, near: f64, wet: f64) -> u32 {
+    let l = s.liquid
+    let light = 0.34 * left + 0.66 * up + 0.67 * near
+    let tone = blend(base, l.deep, fade(light, 0.50, -0.30) * 0.40)
+    tone = blend(tone, l.glow, fade(light, 0.72, 1.0) * 0.18)
+    // Light that went through comes out again low down.
+    tone = blend(tone, l.glow, fade(-up - 0.25 * left, 0.50, 0.95) * 0.16)
+    tone = blend(tone, l.deep, fade(near, 0.36, 0.08) * 0.30)
+    let shine = 0.36 * left + 0.63 * up + 0.69 * near
+    tone = blend(tone, l.wet, fade(shine, 0.86, 0.985) * 0.08 * wet)
+    blend(tone, l.wet, fade(shine, 0.978, 0.992) * 0.88 * wet)
+}
+
+fn Shape.pigment(s: Shape, q: V, id: i32, left: f64, up: f64, near: f64) -> u32 {
+    if s.coat != BLOOD { return s.furry(q, id, left, up, near) }
+    let l = s.liquid
+    if id == SKULL { return s.mask(s.face.inverse(q.sub(s.head)).times(1.0 / s.head_size), s.gloss(l.base, left, up, near, 1.0)) }
+    if id == TRUNK && s.p.tummy > 0.02 {
+        // The turned up belly is lighter, as the liquid is thin there.
+        let from = q.sub(s.hips.mix(s.chest, 0.45))
+        let (under, along, aside) = (-from.dot(s.body.up) / 19.0, from.dot(s.body.nose) / 27.0, from.dot(s.body.side) / 17.0)
+        let pale = fade(under, 0.25, 0.75) * fade(along * along + aside * aside, 1.05, 0.55) * s.p.tummy
+        return s.gloss(blend(l.base, blend(l.glow, l.ear, 0.55), pale * 0.72), left, up, near, 1.0 - 0.4 * pale)
+    }
+    if id == EAR && s.inside_ear(s.face.inverse(q.sub(s.head)).times(1.0 / s.head_size)) { return l.ear }
+    if id == POOL { return blend(s.gloss(blend(l.base, l.deep, 0.35), left, up * 0.5, near, 0.0), l.wet, hold(near + 0.6 * left, 0.40, 0.52, 0.60, 0.72) * 0.35) }
+    if id >= LEG && id < TAIL { return s.gloss(l.base, left, up, near, if id < TIP { 0.0 } else { 0.45 }) }
+    s.gloss(l.base, left, up, near, if id == EAR { 0.0 } else { 0.40 })
+}
+
+/// The face: two big shiny black eyes, a small nose, and two fangs that always show.
+fn Shape.mask(s: Shape, t: V, under: u32) -> u32 {
+    let base = under
+    if t.z < 3.5 { return base }
+    let p = s.p
+    let l = s.liquid
+    let ax = size_of(t.x)
+    let lid = l.eye
+    let eye = if t.x > 0.0 { s.left_eye } else { s.right_eye }
+    let (u, h, r) = ((t.x - eye.x) * 1.05, t.y - eye.y, s.eye_size)
+    if size_of(u) < r + 2.5 && size_of(h) < r + 2.5 {
+        if p.dizzy > 0.12 {
+            let d = std.f64.sqrt(u * u + h * h)
+            if d < r && std.f64.cos(std.f64.atan2(h, u) - d * 2.6 + p.phase * TAU) > 0.0 { return lid }
+        } else if p.open < 0.19 || p.happy > 0.67 {
+            let arc = (1.3 - 2.5 * u * u / (r * r)) * (if p.happy > 0.5 { 1.0 } else { -1.0 })
+            if size_of(u) < r * 0.95 && size_of(h - arc) < 1.05 { return lid }
+        } else {
+            let open = bound(p.open * (1.0 - 0.6 * p.happy), 0.14, 1.1) * 1.08
+            let d = std.f64.sqrt(u * u + sq(h / open))
+            if d < r {
+                // Light from the left above, a spark across from it, and the liquid mirrored along the lower edge.
+                let big = sq((u - 0.34 * r) / 0.33) + sq((h - 0.38 * r * open) / (0.37 * open))
+                let small = sq(u + 0.36 * r) + sq(h + 0.36 * r * open)
+                let tone = blend(l.eye, l.glow, fade(d, 0.55 * r, 0.95 * r) * fade(h, 0.1 * r, -0.75 * r) * 0.62)
+                tone = blend(tone, 0xffffffffu32, fade(small, sq(0.19 * r), sq(0.12 * r)) * 0.85)
+                return blend(tone, 0xffffffffu32, fade(big, sq(1.06 * r), sq(0.86 * r)))
+            }
+            // They shine a little on what is around them.
+            if d < r + 1.6 { base = blend(base, l.glow, fade(d, r + 1.6, r + 0.2) * 0.7) }
+        }
+    }
+    let dark = blend(l.deep, SOLID, 0.35)
+    let fang = 0xfffff6e6u32
+    // Opened to bite, it gets wider as well.
+    let gape = 1.0 + 1.3 * most(0.0, p.mouth - 1.0)
+    if p.mouth > 0.08 && ax < 6.0 * gape && t.y < -2.5 {
+        let y = (t.y + 7.6) / p.mouth
+        if t.x * t.x / (20.0 * gape * gape) + y * y / 15.0 < 1.0 {
+            if y > 0.6 && size_of(ax - 2.5) < 0.52 * (y - 0.6) { return fang }
+            return if y < -1.2 + 0.1 * t.x * t.x { l.glow } else { dark }
+        }
+    }
+    if ax < 4.6 && t.y < -2.6 && t.y > -10.0 {
+        if t.y > -4.7 && ax < 0.55 * (t.y + 5.0) + 0.35 && ax < 1.45 { return dark }
+        if p.mouth < 0.13 {
+            // A wide flat smile, with a fang at both ends of it.
+            let line = -5.9 - p.smile * 0.5 + 0.075 * ax * ax - 0.5 * fade(ax, 1.2, 0.0)
+            let below = line - t.y
+            if below > 0.0 && below < 2.7 && size_of(ax - 2.7) < 0.85 * (1.0 - below / 2.7) { return fang }
+            if size_of(below) < 0.46 && ax < 4.2 { return dark }
+        }
+    }
+    if t.y < -4.0 && t.y > -10.0 && ax > 8.0 {
+        let d = sq(ax - 12.2) / 9.0 + sq(t.y + 7.0) / 3.2
+        if d < 1.0 { return blend(base, l.glow, (0.25 + 0.45 * p.blush) * (1.0 - d * d)) }
+    }
+    base
+}

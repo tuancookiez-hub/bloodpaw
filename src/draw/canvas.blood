@@ -1,0 +1,232 @@
+/// The picture the cat's body is worked out in: for every dot how near it is and what it belongs to, then its colour.
+namespace paw
+
+priv const WIDE: i64 = 210
+priv const HIGH: i64 = 198
+/// Where the cat's own zero lies in it.
+priv const X0: f64 = 105.0
+priv const Y0: f64 = 139.0
+/// The depth where there is nothing.
+priv const FAR: f32 = -1000000.0
+
+/// `n` dots for one unit each way. `picture` shows the same memory as `pixels` to Windows.
+pub struct Canvas {
+    n: i64, w: i64, h: i64, radius: i64
+    depth: Vec<f32>, parts: Vec<u8>, pixels: Vec<u32>, sums: Vec<i32>, rim: Vec<i64>, picture: u64
+    // What the cat types on, when it does.
+    typist: Option<Typist>
+    left: i64, right: i64, top: i64, bottom: i64
+}
+pub fn Canvas.new(k: Kit, n: i64) -> Canvas needs { Gdi, Os, std.Unsafe } {
+    let (w, h) = (WIDE * n, HIGH * n)
+    let all = (w * h).to_u64()
+    let radius = near(3.15 * n.to_f64()).to_i64()
+    let rim: Vec<i64> = []
+    for i in 0..=radius { rim.push(near(std.f64.sqrt((radius * radius - i * i).to_f64())).to_i64()) }
+    let pixels = Vec.filled<u32>(all, 0u32)
+    let at = Os.address(mut pixels.slice_mut(0, all), 0, 0)
+    let picture = k.picture(w.to_u64(), h.to_u64(), at)
+    Canvas { n, w, h, radius, depth: Vec.filled<f32>(all, FAR), parts: Vec.filled<u8>(all, 0u8), pixels: move pixels, sums: Vec.filled<i32>(all, 0i32), rim: move rim, picture, typist: .None, left: 0i64, right: w - 1i64, top: radius + 2i64, bottom: h - radius - 3i64 }
+}
+pub fn Canvas.close(c: Canvas) needs { Gdi } { let _ = Gdi.bitmap_free(c.picture) }
+
+/// Only what the last picture used has to go.
+fn Canvas.clear(mut c: Canvas) {
+    let from = (most_i(0i64, c.top - c.radius - 1i64) * c.w).to_u64()
+    let to = (least_i(c.h, c.bottom + c.radius + 2i64) * c.w).to_u64()
+    let parts = c.parts.slice_mut(from, to)
+    parts.fill(0u8)
+    let depth = c.depth.slice_mut(from, to)
+    depth.fill(FAR)
+    let pixels = c.pixels.slice_mut(from, to)
+    pixels.fill(0u32)
+    c.left = c.w
+    c.top = c.h
+    c.right = 0i64
+    c.bottom = 0i64
+}
+@inline priv fn most_i(a: i64, b: i64) -> i64 { if a > b { a } else { b } }
+@inline priv fn least_i(a: i64, b: i64) -> i64 { if a < b { a } else { b } }
+
+/// A ball, flattened where it rests on the floor, which is `low`.
+pub fn Canvas.round(mut c: Canvas, low: f64, center: V, size: f64, part: i32) {
+    let y = center.dot(CAM_UP) - low
+    if y < size - 0.3 && part < TAIL {
+        let f = bound(y / size, 0.24, 1.0)
+        let r = size * std.f64.pow(f, 0.26)
+        c.oval(center, CAMERA, r, size * f, r, part)
+    } else {
+        let s = size.to_f32()
+        let k = s * s
+        c.span(center, s, part, 1.0f32 / k, 1.0f32 / k, 0.0f32, 0.0f32, 0.0f32, k)
+    }
+}
+/// An egg with turned axes. What the rays of the camera need is worked out once for each.
+pub fn Canvas.oval(mut c: Canvas, center: V, axes: Axes, a: f64, b: f64, d: f64, part: i32) {
+    let (u, v, q) = (axes.side.times(1.0 / a), axes.up.times(1.0 / b), axes.nose.times(1.0 / d))
+    let xx = (u.x * u.x + v.x * v.x + q.x * q.x).to_f32()
+    let yy = (u.y * u.y + v.y * v.y + q.y * q.y).to_f32()
+    let zz = (u.z * u.z + v.z * v.z + q.z * q.z).to_f32()
+    let xy = (u.x * u.y + v.x * v.y + q.x * q.y).to_f32()
+    let xz = (u.x * u.z + v.x * v.z + q.x * q.z).to_f32()
+    let yz = (u.y * u.z + v.y * v.z + q.y * q.z).to_f32()
+    c.span(center, most(a, most(b, d)).to_f32(), part, xx - xz * xz / zz, yy - yz * yz / zz, 2.0f32 * (xy - xz * yz / zz), -xz / zz, -yz / zz, 1.0f32 / zz)
+}
+/// Keeps the nearest of all shapes for every dot.
+fn Canvas.span(mut c: Canvas, center: V, r: f32, part: i32, xx: f32, yy: f32, xy: f32, zx: f32, zy: f32, zz: f32) {
+    let n = c.n.to_f32()
+    let cx = ((center.x + X0) * c.n.to_f64() - 0.5).to_f32()
+    let cy = ((center.y + Y0) * c.n.to_f64() - 0.5).to_f32()
+    let x0 = most_i(c.radius + 1i64, (cx - r * n).to_i64())
+    let x1 = least_i(c.w - c.radius - 2i64, (cx + r * n).to_i64())
+    let y0 = most_i(c.radius + 1i64, (cy - r * n).to_i64())
+    let y1 = least_i(c.h - c.radius - 2i64, (cy + r * n).to_i64())
+    c.left = least_i(c.left, x0)
+    c.right = most_i(c.right, x1)
+    c.top = least_i(c.top, y0)
+    c.bottom = most_i(c.bottom, y1)
+    if x1 < x0 { return }
+    let k = 1.0f32 / n
+    let id = part.to_u8()
+    let count = (x1 - x0 + 1i64).to_u64()
+    let steps = std.simd.f32x8.from_array([0.0f32, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])
+    let (cx8, k8, xx8, zx8, zz8, none) = (std.simd.f32x8.splat(cx), std.simd.f32x8.splat(k), std.simd.f32x8.splat(xx), std.simd.f32x8.splat(zx), std.simd.f32x8.splat(zz), std.simd.f32x8.splat(0.0f32))
+    for y in y0..=y1 {
+        let dy = (y.to_f32() - cy) * k
+        let line = 1.0f32 - yy * dy * dy
+        let skew = dy * xy
+        let z0 = center.z.to_f32() + dy * zy
+        let from = (y * c.w + x0).to_u64()
+        let depth = c.depth.slice_mut(from, from + count)
+        let parts = c.parts.slice_mut(from, from + count)
+        let i: u64 = 0
+        // Eight dots at once, then the rest one by one.
+        while i + 8 <= count {
+            let dx = (std.simd.f32x8.splat((x0 + i.to_i64()).to_f32()) + steps - cx8) * k8
+            let inside = std.simd.f32x8.splat(line) - dx * (xx8 * dx + std.simd.f32x8.splat(skew))
+            let z = std.simd.f32x8.splat(z0) + dx * zx8 + std.simd.f32x8.sqrt(inside * zz8)
+            let old = std.simd.f32x8.load_slice(depth, i)
+            let nearer = z > old
+            let hits = std.simd.boolx8.bitmask(inside > none) & std.simd.boolx8.bitmask(nearer)
+            if hits == 255u32 {
+                std.simd.f32x8.store_slice(z, mut depth, i)
+                std.bytes.store_u64_le_slice(mut parts, i, id.to_u64() * 0x0101010101010101)
+            } else if hits != 0u32 {
+                let all = std.simd.f32x8.to_array(z)
+                for j in 0..8u64 { if (hits >> j.to_u32()) & 1u32 != 0u32 { parts[i + j] = id; depth[i + j] = all[j] } }
+            }
+            i = i + 8
+        }
+        while i < count {
+            let dx = ((x0 + i.to_i64()).to_f32() - cx) * k
+            let inside = line - dx * (xx * dx + skew)
+            if inside > 0.0f32 {
+                let z = z0 + dx * zx + std.f32.sqrt(inside * zz)
+                if z > depth[i] { parts[i] = id; depth[i] = z }
+            }
+            i = i + 1
+        }
+    }
+}
+
+/// Rounds the body where parts meet, such as ears, cheeks and folded legs. Only the edge is softened, never the markings.
+fn Canvas.soften(mut c: Canvas) {
+    let (w, d) = (c.w, near(2.05 * c.n.to_f64()).to_i64())
+    let (left, right, top, bottom) = (c.left - d - 1i64, c.right + d, c.top - d - 1i64, c.bottom + d)
+    for i in top * w + left..=top * w + right { c.sums[i.to_u64()] = 0i32 }
+    for y in top + 1i64..=bottom {
+        let row = y * w
+        let sum: i32 = 0
+        c.sums[(row + left).to_u64()] = 0i32
+        for i in (row + left + 1i64).to_u64()..=(row + right).to_u64() {
+            if c.parts[i] != 0u8 { sum = sum + 1i32 }
+            c.sums[i] = sum + c.sums[i - w.to_u64()]
+        }
+    }
+    let side = (2i64 * d + 1i64).to_f64()
+    let low = (0.472 * side * side).to_i32()
+    let (up, down) = (w * (d + 1i64), w * d)
+    for y in c.top..=c.bottom {
+        for i in y * w + c.left..=y * w + c.right {
+            let score = c.sums[(i + down + d).to_u64()] - c.sums[(i + down - d - 1i64).to_u64()] - c.sums[(i - up + d).to_u64()] + c.sums[(i - up - d - 1i64).to_u64()]
+            let at = i.to_u64()
+            if score < low { c.parts[at] = 0u8; continue }
+            if c.parts[at] != 0u8 { continue }
+            for n in 1i64..=d {
+                let j = if c.parts[(i + n).to_u64()] != 0u8 { i + n } else if c.parts[(i + w * n).to_u64()] != 0u8 { i + w * n } else if c.parts[(i - n).to_u64()] != 0u8 { i - n } else { i - w * n }
+                let from = j.to_u64()
+                if c.parts[from] == 0u8 { continue }
+                c.parts[at] = c.parts[from]
+                c.depth[at] = c.depth[from]
+                break
+            }
+        }
+    }
+}
+/// A line around the whole body at once, so that it never cuts across a shoulder or a paw.
+fn Canvas.outline(mut c: Canvas, colour: u32) {
+    for y in c.top..=c.bottom {
+        let row = y * c.w
+        let x = c.left
+        while x <= c.right {
+            if c.parts[(row + x).to_u64()] == 0u8 { x = x + 1i64; continue }
+            let from = x
+            while x <= c.right && c.parts[(row + x).to_u64()] != 0u8 { x = x + 1i64 }
+            for j in -c.radius..=c.radius {
+                let d = c.rim[(if j < 0i64 { -j } else { j }).to_u64()]
+                let at = row + j * c.w
+                let run = c.pixels.slice_mut((at + from - d).to_u64(), (at + x + d).to_u64())
+                run.fill(colour)
+            }
+        }
+    }
+}
+/// Whether part `a` lies clearly in front of part `b`, so that a seam belongs between them.
+@inline fn crease(i: i32, za: f32, part: u8, zb: f32) -> bool {
+    let j = part.to_i32()
+    if j == 0i32 || i == j || j == EAR || (i >= TAIL && j >= TAIL) { return false }
+    if i >= LEG && i < TAIL && j >= LEG && j < TAIL && (i - LEG) % 4i32 == (j - LEG) % 4i32 { return false }
+    za > zb + 4.0f32
+}
+@inline fn Canvas.near_depth(c: Canvas, at: u64, z: f32) -> f32 { if c.parts[at] != 0u8 && std.f32.abs(c.depth[at] - z) < 3.5f32 { c.depth[at] } else { z } }
+
+pub fn Canvas.draw(mut c: Canvas, page: Page, mut s: Shape) needs { Gdi, std.Unsafe } {
+    c.clear()
+    s.build(mut c)
+    s.shadow(page)
+    c.soften()
+    c.outline(s.border)
+    let k = 1.0f32 / c.n.to_f32()
+    let kd = k.to_f64()
+    // The slope over one unit to each side: closer, and the wet lights would show every ball of the body.
+    let reach = c.n.to_u64()
+    let nz = 2.0f32
+    let w = c.w.to_u64()
+    let gap = most(1.0, near(0.6 * c.n.to_f64())).to_u64()
+    for row in c.top..=c.bottom {
+        let y = (row.to_f64() + 0.5) * kd - Y0
+        for x in c.left..=c.right {
+            let i = (row * c.w + x).to_u64()
+            let id = c.parts[i].to_i32()
+            if id == 0i32 { continue }
+            let z = c.depth[i]
+            let dx = c.near_depth(i + reach, z) - c.near_depth(i - reach, z)
+            let dy = c.near_depth(i + w * reach, z) - c.near_depth(i - w * reach, z)
+            let inv = (1.0 / std.f64.sqrt((dx * dx + dy * dy + nz * nz).to_f64())).to_f32()
+            let seam = id != TRUNK && id != EAR && id < POOL && (crease(id, z, c.parts[i + gap], c.depth[i + gap]) || crease(id, z, c.parts[i - gap], c.depth[i - gap]) || crease(id, z, c.parts[i + gap * w], c.depth[i + gap * w]) || crease(id, z, c.parts[i - gap * w], c.depth[i - gap * w]))
+            c.pixels[i] = if seam { s.seam } else { s.pigment(v((x.to_f64() + 0.5) * kd - X0, y, z.to_f64()), id, (dx * inv).to_f64(), (dy * inv).to_f64(), (nz * inv).to_f64()) }
+        }
+    }
+    if c.typist is .Some(t) { let u = t.clone(); c.brew(s, u) }
+    let top = most_i(0i64, (c.top - c.radius) / c.n)
+    let bottom = least_i(HIGH, (c.bottom + c.radius + c.n) / c.n)
+    // Windows scales only what is inside the clip. Cutting the picture itself would shift it by a part of a dot.
+    let state = page.keep()
+    let left = (c.left - c.radius) / c.n - 3i64
+    let right = (c.right + c.radius) / c.n + 4i64
+    let tall = bottom - top
+    let _ = Gdi.clip_rect(page.g, (left.to_f64() - X0).to_f32(), (top.to_f64() - Y0 - 3.0).to_f32(), (right - left).to_f32(), (tall + 6i64).to_f32(), 1i32)
+    let _ = Gdi.image(page.g, c.picture, -X0.to_f32(), (top.to_f64() - Y0).to_f32(), WIDE.to_f32(), tall.to_f32(), 0.0f32, (top * c.n).to_f32(), c.w.to_f32(), (tall * c.n).to_f32(), 2i32, 0, 0, 0)
+    page.back(state)
+    s.accents(page)
+}

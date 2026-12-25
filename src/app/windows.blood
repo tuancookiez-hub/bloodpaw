@@ -1,0 +1,163 @@
+/// Windows itself, called straight from Blood: windows, messages, files and the pictures they show.
+namespace paw
+
+/// Functions by their name in Windows. Handles and addresses are plain numbers; 0 is none.
+pub shareable extern service Os {
+    priv fn memory(n: u64) -> u64 = "CoTaskMemAlloc";
+    priv fn memory_free(p: u64) = "CoTaskMemFree";
+    priv fn address(@ptr mut of: [u32], from: u64, n: u64) -> u64 = "memmove";
+    priv fn copy_out(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memmove";
+    priv fn copy_in(to: u64, @ptr from: [u8], n: u64) -> u64 = "memmove";
+    priv fn metric(n: i32) -> i32 = "GetSystemMetrics";
+    priv fn aware(how: i64) -> i32 = "SetProcessDpiAwarenessContext";
+    priv fn module(name: u64) -> u64 = "GetModuleHandleW";
+    priv fn module_file(m: u64, out: u64, n: u32) -> u32 = "GetModuleFileNameW";
+    priv fn error() -> u32 = "GetLastError";
+    priv fn event(safety: u64, manual: i32, on: i32, name: u64) -> u64 = "CreateEventW";
+    priv fn event_set(e: u64) -> i32 = "SetEvent";
+    priv fn wait(e: u64, ms: u32) -> u32 = "WaitForSingleObject";
+    priv fn close_handle(h: u64) -> i32 = "CloseHandle";
+    priv fn ticks(t: u64) -> i32 = "QueryPerformanceCounter";
+    priv fn tick_rate(t: u64) -> i32 = "QueryPerformanceFrequency";
+    priv fn language() -> u16 = "GetUserDefaultUILanguage";
+    priv fn say(h: u64, text: u64, title: u64, how: u32) -> i32 = "MessageBoxW";
+
+    priv fn class(c: u64) -> u16 = "RegisterClassExW";
+    priv fn window(ex: u32, class: u64, title: u64, style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, menu: u64, module: u64, extra: u64) -> u64 = "CreateWindowExW";
+    priv fn destroy(h: u64) -> i32 = "DestroyWindow";
+    priv fn show(h: u64, how: i32) -> i32 = "ShowWindow";
+    priv fn place(h: u64, after: i64, x: i32, y: i32, w: i32, t: i32, how: u32) -> i32 = "SetWindowPos";
+    priv fn front() -> u64 = "GetForegroundWindow";
+    priv fn window_box(h: u64, out: u64) -> i32 = "GetWindowRect";
+    priv fn to_front(h: u64) -> i32 = "SetForegroundWindow";
+    priv fn frame(h: u64, what: u32, value: u64, n: u32) -> i32 = "DwmSetWindowAttribute";
+    priv fn layered(h: u64, screen: u64, at: u64, size: u64, dc: u64, from: u64, key: u32, blend: u64, how: u32) -> i32 = "UpdateLayeredWindow";
+    priv fn message_name(name: u64) -> u32 = "RegisterWindowMessageW";
+    priv fn peek(m: u64, h: u64, a: u32, b: u32, how: u32) -> i32 = "PeekMessageW";
+    priv fn translate(m: u64) -> i32 = "TranslateMessage";
+    priv fn dispatch(m: u64) -> i64 = "DispatchMessageW";
+    priv fn tray(what: u32, how: u64) -> i32 = "Shell_NotifyIconW";
+    priv fn picture(module: u64, name: u64, kind: u32, w: i32, h: i32, how: u32) -> u64 = "LoadImageW";
+
+    priv fn glass_open() -> i32 = "MagInitialize";
+    priv fn glass_close() -> i32 = "MagUninitialize";
+    priv fn glass_pointer(show: i32) -> i32 = "MagShowSystemCursor";
+    priv fn mouse_input(how: u32, x: i32, y: i32, data: u32, extra: u64) = "mouse_event";
+    priv fn pointer_info(out: u64) -> i32 = "GetCursorInfo";
+    priv fn pointer(out: u64) -> i32 = "GetCursorPos";
+    priv fn pointer_set(c: u64) -> u64 = "SetCursor";
+    priv fn pointer_load(module: u64, name: u64) -> u64 = "LoadCursorW";
+    priv fn key(k: i32) -> i16 = "GetAsyncKeyState";
+    priv fn hotkey(h: u64, id: i32, with: u32, key: u32) -> i32 = "RegisterHotKey";
+    priv fn hotkey_free(h: u64, id: i32) -> i32 = "UnregisterHotKey";
+    priv fn raw_ask(devices: u64, n: u32, size: u32) -> i32 = "RegisterRawInputDevices";
+    priv fn raw_read(h: i64, what: u32, out: u64, n: u64, head: u32) -> u32 = "GetRawInputData";
+    priv fn capture(h: u64) -> u64 = "SetCapture";
+    priv fn capture_end() -> i32 = "ReleaseCapture";
+    priv fn track(t: u64) -> i32 = "TrackMouseEvent";
+    priv fn monitor(point: u64, how: u32) -> u64 = "MonitorFromPoint";
+    priv fn monitor_info(m: u64, out: u64) -> i32 = "GetMonitorInfoW";
+    priv fn monitor_dpi(m: u64, kind: i32, x: u64, y: u64) -> i32 = "GetDpiForMonitor";
+
+    priv fn dc(h: u64) -> u64 = "GetDC";
+    priv fn dc_free(h: u64, dc: u64) -> i32 = "ReleaseDC";
+    priv fn dc_like(dc: u64) -> u64 = "CreateCompatibleDC";
+    priv fn dc_delete(dc: u64) -> i32 = "DeleteDC";
+    priv fn dib(dc: u64, info: u64, how: u32, out: u64, file: u64, at: u32) -> u64 = "CreateDIBSection";
+    priv fn choose(dc: u64, o: u64) -> u64 = "SelectObject";
+    priv fn delete(o: u64) -> i32 = "DeleteObject";
+    priv fn copy(to: u64, x: i32, y: i32, w: i32, h: i32, from: u64, sx: i32, sy: i32, how: u32) -> i32 = "BitBlt";
+
+    priv fn file(name: u64, rights: u32, share: u32, safety: u64, how: u32, flags: u32, like: u64) -> i64 = "CreateFileW";
+    priv fn file_read(f: i64, to: u64, n: u32, read: u64, overlap: u64) -> i32 = "ReadFile";
+    priv fn file_write(f: i64, @ptr from: [u8], n: u32, wrote: u64, overlap: u64) -> i32 = "WriteFile";
+    priv fn folder(name: u64, safety: u64) -> i32 = "CreateDirectoryW";
+    priv fn registry(root: u64, key: u64, value: u64, how: u32, kind: u64, out: u64, n: u64) -> i32 = "RegGetValueW";
+
+    priv fn part(module: u64, name: u64, kind: u64) -> u64 = "FindResourceW";
+    priv fn part_size(module: u64, p: u64) -> u32 = "SizeofResource";
+    priv fn part_load(module: u64, p: u64) -> u64 = "LoadResource";
+    priv fn part_at(p: u64) -> u64 = "LockResource";
+    priv fn parts_begin(file: u64, clean: i32) -> u64 = "BeginUpdateResourceW";
+    priv fn part_put(h: u64, kind: u64, name: u64, language: u16, @ptr data: [u8], n: u32) -> i32 = "UpdateResourceW";
+    priv fn parts_end(h: u64, forget: i32) -> i32 = "EndUpdateResourceW";
+    priv fn sound(what: u64, module: u64, how: u32) -> i32 = "PlaySoundW";
+    priv fn line_open(out: u64, device: u32, kind: u64, call: u64, with: u64, how: u32) -> u32 = "waveOutOpen";
+    priv fn line_prepare(line: u64, head: u64, n: u32) -> u32 = "waveOutPrepareHeader";
+    priv fn line_unprepare(line: u64, head: u64, n: u32) -> u32 = "waveOutUnprepareHeader";
+    priv fn line_write(line: u64, head: u64, n: u32) -> u32 = "waveOutWrite";
+    priv fn line_reset(line: u64) -> u32 = "waveOutReset";
+    priv fn line_close(line: u64) -> u32 = "waveOutClose";
+    @c_symbol("paw_window") priv fn procedure() -> std.ffi.CFn<fn(u64, u32, u64, i64) -> i64>;
+}
+
+/// What the window procedure may use: it runs inside Windows, where nothing else is at hand.
+pub shareable extern service Inside {
+    priv fn plain(h: u64, m: u32, w: u64, l: i64) -> i64 = "DefWindowProcW";
+    priv fn thread() -> u32 = "GetCurrentThreadId";
+    priv fn tell(thread: u32, m: u32, w: u64, l: i64) -> i32 = "PostThreadMessageW";
+}
+/// A message that came straight to a window and not through the queue: its number, and which window it was for.
+priv const TOLD: u32 = 0x8001u32
+priv const TRAY: u32 = 0x8002u32
+@c_fn("paw_window")
+pub fn window_procedure(h: u64, m: u32, w: u64, l: i64) -> i64 {
+    provide { Inside } {
+        // WM_SETCURSOR inside the panel: the panel chooses the pointer itself.
+        if m == 0x20u32 && (l & 0xFFFFi64) == 1i64 { return 1i64 }
+        // Explorer calls this directly for the sign beside the clock, past the queue.
+        if m == TRAY { let _ = Inside.tell(Inside.thread(), TRAY, w, l); return 0i64 }
+        if m == 0x10u32 || (m == 0x16u32 && w != 0) || m >= 0xC000u32 { let _ = Inside.tell(Inside.thread(), TOLD, m.to_u64(), h.to_i64()); return 0i64 }
+        Inside.plain(h, m, w, l)
+    }
+}
+
+priv fn read_file(m: u64, name: str) -> Vec<u8> needs { Os, std.Unsafe } {
+    let all: Vec<u8> = []
+    let _ = put_text(m + 1024, 1000, name)
+    let f = Os.file(m + 1024, 0x80000000u32, 7u32, 0, 3u32, 0u32, 0)
+    if f == -1i64 { return all }
+    defer { let _ = Os.close_handle(f.to_u64()) }
+    let some = Os.memory(65536)
+    while Os.file_read(f, some, 65536u32, m, 0) != 0i32 && get(m) != 0u32 {
+        let n = get(m).to_u64()
+        let part = Vec.filled<u8>(n, 0u8)
+        let _ = Os.copy_out(mut part.slice_mut(0, n), some, n)
+        all.append_move(move part)
+    }
+    Os.memory_free(some)
+    all
+}
+priv fn write_file(m: u64, name: str, data: Vec<u8>) -> bool needs { Os, std.Unsafe } {
+    let _ = put_text(m + 1024, 1000, name)
+    let f = Os.file(m + 1024, 0x40000000u32, 0u32, 0, 2u32, 0x80u32, 0)
+    if f == -1i64 { return false }
+    let good = Os.file_write(f, data.view_of(), data.len().to_u32(), m, 0) != 0i32
+    let _ = Os.close_handle(f.to_u64())
+    good
+}
+
+/// A picture in memory that Windows can put on the screen.
+@derive(Copy)
+pub struct Sheet { dc: u64, dib: u64, before: u64, pixels: u64, w: i32, h: i32 }
+priv const NO_SHEET: Sheet = Sheet { dc: 0, dib: 0, before: 0, pixels: 0, w: 0i32, h: 0i32 }
+priv fn new_sheet(m: u64, w: i32, h: i32) -> Sheet needs { Os, std.Unsafe } {
+    let dc = Os.dc_like(0)
+    wipe(m, 56)
+    put(m, 40u32)
+    put_i(m + 4, w)
+    put_i(m + 8, -h)
+    put(m + 12, 0x200001u32)
+    let dib = Os.dib(dc, m, 0u32, m + 48, 0, 0u32)
+    Sheet { dc, dib, before: Os.choose(dc, dib), pixels: get_long(m + 48), w, h }
+}
+pub fn Sheet.close(s: Sheet) needs { Os } {
+    if s.dc == 0 { return }
+    let _ = Os.choose(s.dc, s.before)
+    let _ = Os.delete(s.dib)
+    let _ = Os.dc_delete(s.dc)
+}
+/// How many dots one unit of 1/96 inch has on that screen.
+priv fn scale_of(m: u64, monitor: u64) -> f64 needs { Os, std.Unsafe } { if Os.monitor_dpi(monitor, 0i32, m, m + 4) == 0i32 { get(m).to_f64() / 96.0 } else { 1.0 } }
+/// Two numbers of a point as Windows passes them.
+priv fn packed(x: i32, y: i32) -> u64 { x.to_u32().to_u64() | (y.to_u32().to_u64() << 32) }

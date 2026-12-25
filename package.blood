@@ -1,0 +1,19 @@
+Package {
+    name: "paw"
+    version: "0.1.0"
+    entry: "paw.main"
+    // Only Windows' own libraries, and no C. None of them is an internet library.
+    ffi: Ffi {
+        symbols: [
+            "Gdip*", "GdiplusStartup", "paw_window", "paw_menu", "AppendMenuW", "CreatePopupMenu", "CreateThread", "DestroyMenu", "SetMenuDefaultItem", "TrackPopupMenu", "memmove",
+            "BitBlt", "CoTaskMemAlloc", "CoTaskMemFree", "CreateCompatibleDC", "CreateDIBSection", "CreateDirectoryW", "CreateEventW", "CreateFileW", "CreateWindowExW", "CloseHandle",
+            "DefWindowProcW", "DeleteDC", "DeleteObject", "DestroyWindow", "DispatchMessageW", "DwmSetWindowAttribute", "FindResourceW", "GetAsyncKeyState", "GetCurrentThreadId",
+            "GetCursorInfo", "GetCursorPos", "GetDC", "GetDpiForMonitor", "GetLastError", "MagInitialize", "mouse_event", "MagUninitialize", "MagShowSystemCursor", "GetForegroundWindow", "GetWindowRect", "GetModuleFileNameW", "GetModuleHandleW", "GetMonitorInfoW", "GetRawInputData", "GetSystemMetrics", "GetUserDefaultUILanguage",
+            "LoadCursorW", "LoadImageW", "LoadResource", "LockResource", "MessageBoxW", "MonitorFromPoint", "PeekMessageW", "PlaySoundW", "PostThreadMessageW",
+            "QueryPerformanceCounter", "QueryPerformanceFrequency", "ReadFile", "RegGetValueW", "RegisterClassExW", "RegisterHotKey", "RegisterRawInputDevices", "RegisterWindowMessageW",
+            "ReleaseCapture", "ReleaseDC", "SelectObject", "SetCapture", "SetCursor", "SetEvent", "SetForegroundWindow", "SetProcessDpiAwarenessContext", "SetWindowPos", "Shell_NotifyIconW", "ShowWindow",
+            "SizeofResource", "TrackMouseEvent", "TranslateMessage", "UnregisterHotKey", "UpdateLayeredWindow", "WaitForSingleObject", "WriteFile", "waveOutOpen", "waveOutPrepareHeader", "waveOutUnprepareHeader", "waveOutWrite", "waveOutReset", "waveOutClose", "BeginUpdateResourceW", "UpdateResourceW", "EndUpdateResourceW",
+        ]
+        windows: Link { libs: ["user32", "kernel32", "gdi32", "gdiplus", "shell32", "ole32", "advapi32", "dwmapi", "shcore", "winmm", "magnification"] }
+    }
+}

@@ -1,0 +1,364 @@
+/// `--test`: the same 680 pictures the C# original draws in its own test, along the same track, without a window or a sound.
+namespace paw
+
+priv const TEST_FRAMES: u64 = 680
+
+/// What the pointer and the buttons do in picture `n`, and which coat is worn from then on.
+priv fn test_input(n: u64, mut coat: u64, w: f64, h: f64) -> Input {
+    let i = Input { time: 1.0 + n.to_f64() * 0.04, dt: 0.04, x: 350.0 + least(n.to_f64(), 30.0) * 10.0, y: 410.0, width: w, height: h, unit: 1.16f32.to_f64() }
+    if n >= 262 && n < 292 { i.x = 570.0 + near(70.0 * std.f64.sin((n - 262).to_f64() * 1.05)) }
+    i.press = if n == 65 { 1i32 } else if n == 84 { 2i32 } else if n == 105 { 3i32 } else { 0i32 }
+    i.scroll = if n == 126 { 120i32 } else { 0i32 }
+    if n == 157 { coat = RAGDOLL }
+    if n == 330 { i.demo = .Tumble }
+    if n == 37 || n == 345 || n == 467 { i.volume = 1i32 }
+    i.grab = n >= 437 && n < 463
+    i.busy = n >= 482 && n < 502
+    i.reset = n == 0
+    if n >= 512 {
+        let k = n - 512
+        coat = (k / 24) % COATS
+        i.reset = k % 24 == 0
+        if k % 24 == 2 { i.demo = .Sit }
+    }
+    i
+}
+/// Every movement, coat, landing paw and sound has to turn up where it belongs. Pictures go into `folder` when it is given.
+priv fn test_run(m: u64, folder: str) -> bool needs { Gdi, Os, std.sys.Stdio, std.Unsafe } {
+    let kit = Kit.open(m)
+    let (left, top, w, h) = (Os.metric(76i32).to_f64(), Os.metric(77i32).to_f64(), Os.metric(78i32).to_f64(), Os.metric(79i32).to_f64())
+    let side: u64 = 251
+    let pixels = Os.memory(side * side * 4)
+    let picture = kit.picture(side, side, pixels)
+    let canvas = Canvas.new(kit, 2i64)
+    let cat = Kitten.new()
+    let sounds = Sounds.open(true)
+    sounds.set(35i32)
+    let coat: u64 = 0
+    let seen: Vec<Act> = []
+    let (yarn, kept, wrong) = (false, false, 0u64)
+    for n in 0..TEST_FRAMES {
+        let i = test_input(n, mut coat, w, h)
+        i.x = i.x - left
+        i.y = i.y - top
+        cat.tick(i)
+        let page = kit.page(picture)
+        let _ = Gdi.clear(page.g, 0u32)
+        let _ = draw_cat(page, mut canvas, cat, coat, side.to_f64(), i.unit, i.time)
+        page.close()
+        sounds.follow(cat.state, i.time, coat == RAGDOLL, cat.hit, cat.voice)
+        if folder != "" { let _ = kit.save_png(picture, "$folder\\${three(n)}.png") }
+        if !seen.contains(cat.state) { seen.push(cat.state) }
+        if cat.ball { yarn = true }
+        // A call during the tumble waits until it is over.
+        if n > 345 && n < 437 && cat.voice { kept = true }
+        let paw = if n == 69 { 1i32 } else if n == 88 { 2i32 } else if n == 110 { 3i32 } else { 0i32 }
+        if n >= 65 && n < 126 && cat.hit != paw { wrong = wrong + 1; std.sys.Stdio.eprintln("Picture $n: paw ${cat.hit} instead of $paw") }
+        if n >= 512 && (n - 512) % 24 == 22 {
+            let full: u64 = 0
+            for k in 0..side * side { if get(pixels + k * 4) >> 24u32 > 200u32 { full = full + 1 } }
+            if full < 800 { wrong = wrong + 1; std.sys.Stdio.eprintln("Coat $coat is empty") }
+        }
+    }
+    if !test_pace() { wrong = wrong + 1 }
+    if !test_leap() { wrong = wrong + 1 }
+    if !test_meow() { wrong = wrong + 1 }
+    if !test_gulp() { wrong = wrong + 1 }
+    if !test_rub() { wrong = wrong + 1 }
+    if !test_roll() { wrong = wrong + 1 }
+    if !test_type() { wrong = wrong + 1 }
+    let heard: u64 = 0
+    for h in sounds.heard { if h { heard = heard + 1 } }
+    std.sys.Stdio.eprintln("$TEST_FRAMES pictures, ${seen.len()} of 16 movements, $heard of 12 sounds, yarn $yarn, late call $kept, $wrong wrong")
+    seen.len() == 16 && heard == 12 && yarn && kept && wrong == 0
+}
+/// The pointer jumps far away and clicks. The cat may never jump: its speed, and how fast that changes, stay within what its pace allows.
+/// It has to arrive, swat there once and then stand still.
+priv fn test_pace() -> bool needs { std.sys.Stdio } {
+    let good = true
+    let ways: Vec<(str, f64, f64)> = [("across", 1500.0, 0.0), ("back", -1500.0, 0.0), ("up", 0.0, -900.0), ("down", 300.0, 700.0), ("a little", 90.0, 20.0)]
+    for pace in 0..TIED { for (name, dx, dy) in ways {
+        let cat = Kitten.new()
+        let (_, _, top, _) = powers(pace)
+        let (speed, jolt, fastest, there, hits, last) = (0.0f64, 0.0f64, 0.0f64, -1.0f64, 0u64, V0)
+        let idle_from = V0
+        let leaping = false
+        for n in 0..2400u64 {
+            let t = n.to_f64() * 0.015
+            let away = t >= 1.0
+            cat.tick(Input { time: t, dt: 0.015, x: if away { 2500.0 + dx } else { 2500.0 }, y: if away { 1300.0 + dy } else { 1300.0 }, width: 5120.0, height: 2880.0, unit: 1.16, press: if n == 70 { 1i32 } else { 0i32 }, reset: n == 0, pace })
+            let at = cat.path.center
+            // The leap has a speed of its own, and test_leap looks after it.
+            let flying = leaping || cat.state == .Leap
+            leaping = cat.state == .Leap
+            if n > 60 {
+                let v = at.sub(last).length() / 0.015
+                if flying { speed = v; last = at; if cat.hit != 0i32 { hits = hits + 1 }; continue }
+                if v > fastest { fastest = v }
+                if !cat.path.pivoting && size_of(v - speed) > jolt { jolt = size_of(v - speed) }
+                speed = v
+            }
+            last = at
+            if cat.hit != 0i32 { hits = hits + 1 }
+            if away && there < 0.0 && n > 90 && !cat.path.going { there = t - 1.0 }
+            if n == 2300 { idle_from = at }
+        }
+        let still = last.sub(idle_from).length()
+        let ok = fastest <= top + 1.0 && jolt < 40.0 && there > 0.0 && hits == 1 && still < 0.01 && size_of(cat.path.gap(cat.path.cursor)) < 16.0 && cat.state == .Sleep
+        if !ok { good = false }
+        std.sys.Stdio.eprintln("Pace $pace $name: there after ${near(there * 10.0) / 10.0} s, top speed ${near(fastest)}, hardest change ${near(jolt)}, swats $hits${if ok { "" } else { "  WRONG still $still" }}")
+    } }
+    good
+}
+/// The pointer is far away and the wheel turns for a while. The cat has to roll all that time while it gets closer, run on without a stop, and arrive.
+/// Beside the pointer it rolls on the spot.
+priv fn test_roll() -> bool needs { std.sys.Stdio } {
+    let good = key_place(SPACE).1 < key_place(0).1 && key_place(0).0 > 0.0
+    for pace in 0..TIED {
+        let cat = Kitten.new()
+        let (jolt, speed, last, from, way, slowest) = (0.0f64, 0.0f64, V0, V0, 0.0f64, 9999.0f64)
+        let (rolled, broken, turns) = (0u64, 0u64, 0.0f64)
+        let spot = V0
+        for n in 0..2400u64 {
+            let t = n.to_f64() * 0.015
+            let wheel = (t > 1.5 && t < 3.5 || t > 30.0 && t < 31.0) && n % 8 == 0
+            cat.tick(Input { time: t, dt: 0.015, x: if t < 1.0 { 600.0 } else { 3400.0 }, y: 1300.0, width: 5120.0, height: 2880.0, unit: 1.16, reset: n == 0, pace, scroll: if wheel { 120i32 } else { 0i32 } })
+            let at = cat.path.center
+            let v = at.sub(last).length() / 0.015
+            if n > 70 && !cat.path.pivoting { jolt = most(jolt, size_of(v - speed)) }
+            speed = v
+            last = at
+            if n == 110 { from = at }
+            if t > 1.65 && t < 3.5 {
+                if cat.state == .Roll { rolled = rolled + 1 } else { broken = broken + 1 }
+                turns = most(turns, cat.roll_phase)
+            }
+            if n == 233 { way = at.sub(from).length() }
+            // From the last turn until it runs again it may not stop.
+            if t > 3.0 && t < 5.0 { slowest = least(slowest, v) }
+            if n == 1990 { spot = at }
+        }
+        let ok = rolled > 100 && broken == 0 && way > 100.0 && slowest > 50.0 && jolt < 40.0 && size_of(cat.path.gap(cat.path.cursor)) < 16.0 && last.sub(spot).length() < 90.0
+        if !ok { good = false }
+        std.sys.Stdio.eprintln("Rolling at pace $pace: ${near(turns * 10.0) / 10.0} turns over ${near(way)} units, never slower than ${near(slowest)}, hardest change ${near(jolt)}${if ok { "" } else { "  WRONG $rolled $broken" }}")
+    }
+    good
+}
+/// The pointer rubs over the cat for some seconds. It has to turn the right way, roll over until its belly is up, stay down while it is rubbed, and get up after.
+priv fn test_rub() -> bool needs { std.sys.Stdio } {
+    let good = true
+    for pace in 0..PACES { for from in 0..3u64 {
+        let cat = Kitten.new()
+        let (began, down, up, turned, high) = (-1.0f64, -1.0f64, -1.0f64, 9.0f64, 0.0f64)
+        let (jolt, speed, last, circled) = (0.0f64, 0.0f64, V0, false)
+        for n in 0..1700u64 {
+            let t = n.to_f64() * 0.015
+            // It comes from another side each time, so it has to turn by another angle.
+            let start = if from == 0 { 1500.0 } else if from == 1 { 3500.0 } else { 2500.0 }
+            let rub = t > 16.0 && t < 20.0
+            let x = if t < 1.0 { start } else { 2500.0 + (if rub { near(38.0 * std.f64.sin((t - 16.0) * 15.0)) } else { 0.0 }) }
+            cat.tick(Input { time: t, dt: 0.015, x, y: if t < 1.0 && from == 2 { 2200.0 } else { 1300.0 }, width: 5120.0, height: 2880.0, unit: 1.16, reset: n == 0, pace })
+            let at = cat.path.center
+            let v = at.sub(last).length() / 0.015
+            // Going round the pointer it may stop at once.
+            if t > 16.0 && pace != TIED && !cat.path.pivoting && !circled { jolt = most(jolt, size_of(v - speed)) }
+            circled = cat.path.pivoting
+            speed = v
+            last = at
+            if t < 16.0 { continue }
+            if cat.state == .Purr {
+                if began < 0.0 { began = t }
+                if down < 0.0 && cat.pose.roll > 2.0 { down = t }
+                if down > 0.0 && t > down + 0.5 && t < 20.0 { turned = size_of(short_way(cat.pose.yaw + PI / 4.0)); high = most(high, 2.6 - cat.pose.roll) }
+            } else if began > 0.0 && up < 0.0 { up = t }
+        }
+        let ok = began > 0.0 && down > 0.0 && down - began < 2.3 && up > 20.0 && up < 22.5 && turned < 0.3 && high < 0.9 && jolt < 40.0
+        if !ok { good = false }
+        std.sys.Stdio.eprintln("Rubbed at pace $pace from side $from: down after ${near((down - began) * 100.0) / 100.0} s, up ${near((up - 20.0) * 100.0) / 100.0} s after the last rub, turned to ${near(turned * 100.0) / 100.0}, hardest change ${near(jolt)}${if ok { "" } else { "  WRONG $began $high" }}")
+    } }
+    good
+}
+/// Rubbed for far too long: it eats the pointer once, and gives it back in time by itself, and at once on a click or when it is led away.
+/// A click far away: one leap that lands on the spot, though the pointer goes on, and no jump from one picture to the next.
+priv fn test_leap() -> bool needs { std.sys.Stdio } {
+    let good = true
+    for pace in 0..TIED {
+        for way in 0..4u64 {
+            let (dx, dy): (f64, f64) = if way == 0 { (900.0, 0.0) } else if way == 1 { (-900.0, 200.0) } else if way == 2 { (150.0, 700.0) } else { (190.0, -60.0) }
+            let cat = Kitten.new()
+            let (leaps, hits, step, off): (u64, u64, f64, f64) = (0, 0, 0.0, 999.0)
+            let (before, place) = (Act.None, V0)
+            for n in 0..2000u64 {
+                let (go, gone) = (n >= 100, n > 130)
+                let (x, y) = (2500.0 + (if go { dx } else { 0.0 }) + (if gone { 90.0 } else { 0.0 }), 1300.0 + (if go { dy } else { 0.0 }))
+                cat.tick(Input { time: n.to_f64() * 0.01, dt: 0.01, x, y, width: 5120.0, height: 2880.0, unit: 1.16, reset: n == 0, pace, press: if n == 101 { 1i32 } else { 0i32 } })
+                let now = v(cat.x, 0.0, cat.y)
+                if n > 1 { step = most(step, now.sub(place).length()) }
+                place = now
+                if cat.state == .Leap && before != .Leap { leaps = leaps + 1 }
+                before = cat.state
+                if cat.hit != 0i32 {
+                    hits = hits + 1
+                    off = size_of(cat.path.gap(v((2500.0 + dx) / 1.16, 0.0, (1300.0 + dy) / (1.16 * BELOW))))
+                }
+            }
+            let ok = leaps == 1 && hits == 1 && off < 3.0 && step < 14.0
+            if !ok { good = false }
+            std.sys.Stdio.eprintln("Leap at pace $pace, way $way: $leaps leaps, $hits hits, ${near(off * 10.0) / 10.0} off, longest step ${near(step * 10.0) / 10.0} px${if ok { "" } else { "  WRONG" }}")
+        }
+    }
+    good
+}
+/// It meows by itself: hello at the start and to somebody who comes back, sometimes at a click, now and then in between, but never into typing.
+priv fn test_meow() -> bool needs { std.sys.Stdio } {
+    let good = true
+    for pace in 0..PACES {
+        let cat = Kitten.new()
+        let (hello, back, clicked, alone, typed, away): (u64, u64, u64, u64, u64, u64) = (0, 0, 0, 0, 0, 0)
+        let (last, closest): (f64, f64) = (-99.0, 999.0)
+        for n in 0..100000u64 {
+            let t = n.to_f64() * 0.02
+            // 0-10 start; to 300 clicks every 7 s; to 600 only small moves; to 800 typing; to 1100 nobody there; then back; to 2000 small moves.
+            let click = t > 10.0 && t < 300.0 && n % 350 == 0
+            let still = t > 800.0 && t < 1100.0
+            let x = 2500.0 + (if still || t < 10.0 { 0.0 } else { 40.0 * std.f64.floor(t / 11.0) % 160.0 })
+            let keys = if t > 600.0 && t < 800.0 && n % 12 == 0 { 1u32 << (n / 12 % 31).to_u32() } else { 0u32 }
+            cat.tick(Input { time: t, dt: 0.02, x, y: 1300.0, width: 5120.0, height: 2880.0, unit: 1.16, reset: n == 0, pace, press: if click { 1i32 } else { 0i32 }, keys, chatty: true })
+            if !cat.voice { continue }
+            closest = least(closest, t - last)
+            last = t
+            if t < 10.0 { hello = hello + 1 } else if t < 300.0 { clicked = clicked + 1 } else if t < 600.0 { alone = alone + 1 } else if t < 801.0 { typed = typed + 1 } else if t < 1100.0 { away = away + 1 } else if t < 1125.0 { back = back + 1 } else { alone = alone + 1 }
+        }
+        let ok = hello == 1 && back == 1 && clicked >= 3 && clicked <= 14 && alone >= 3 && alone <= 9 && typed == 0 && away <= 1 && closest > 8.0
+        if !ok { good = false }
+        std.sys.Stdio.eprintln("Meows at pace $pace: hello $hello, back $back, 41 clicks $clicked, 20 min of use $alone, typing $typed, nobody there $away, closest ${near(closest)} s${if ok { "" } else { "  WRONG" }}")
+    }
+    good
+}
+priv fn test_gulp() -> bool needs { std.sys.Stdio } {
+    let good = true
+    for pace in 0..PACES { for way in 0..3u64 {
+        let cat = Kitten.new()
+        let (gone, back, since, longest) = (-1.0f64, -1.0f64, 0.0f64, 0.0f64)
+        let (bites, spits, meals) = (0u64, 0u64, 0u64)
+        let before = false
+        for n in 0..900u64 {
+            let t = n.to_f64() * 0.015
+            // Led away or clicked half a second after it was eaten; else rubbed until it is back.
+            let act = gone > 0.0 && t > gone + 0.5
+            let rub = t > 2.0 && back < 0.0
+            let x = 2500.0 + (if way == 1 && act { 400.0 } else if rub { near(38.0 * std.f64.sin((t - 2.0) * 15.0)) } else { 0.0 })
+            cat.tick(Input { time: t, dt: 0.015, x, y: 1300.0, width: 5120.0, height: 2880.0, unit: 1.16, reset: n == 0, pace, press: if way == 2 && act && back < 0.0 { 1i32 } else { 0i32 } })
+            let now = cat.swallowed()
+            if now && !before { meals = meals + 1; if gone < 0.0 { gone = t } }
+            if !now && before && back < 0.0 { back = t }
+            before = now
+            since = if now { since + 0.015 } else { 0.0 }
+            longest = most(longest, since)
+            if cat.bite == 1i32 { bites = bites + 1 }
+            if cat.bite == 2i32 { spits = spits + 1 }
+        }
+        let limit_s = if way == 0 { 1.7 } else if way == 1 { 1.1 } else { 0.56 }
+        let ok = meals == 1 && bites == 1 && spits == 1 && gone > 6.0 && gone < 10.0 && back > gone && longest < limit_s && cat.state != .Gulp
+        if !ok { good = false }
+        std.sys.Stdio.eprintln("Eaten at pace $pace, ${if way == 0 { "left alone" } else if way == 1 { "led away" } else { "clicked" }}: after ${near((gone - 2.0) * 10.0) / 10.0} s of rubbing, out of sight for ${near(longest * 100.0) / 100.0} s${if ok { "" } else { "  WRONG $meals $bites $spits" }}")
+    } }
+    good
+}
+/// Ten seconds of typing in the middle of a run. The cat has to stop softly, draw the keyboard, hit every key where it lies, and let it melt.
+priv fn test_type() -> bool needs { Os, std.sys.Stdio, std.Unsafe } {
+    let good = true
+    for pace in 0..PACES {
+        let cat = Kitten.new()
+        let (whole, gone, off, jolt, speed, last, hits) = (-1.0f64, -1.0f64, 0.0f64, 0.0f64, 0.0f64, V0, 0u64)
+        let next: u64 = 0
+        let wanted: u64 = 99
+        let at_type = V0
+        let sounds = Sounds.open(true)
+        sounds.set(35i32)
+        let typed: u64 = 0
+        for n in 0..1600u64 {
+            let t = n.to_f64() * 0.015
+            let tap = t > 1.6 && t < 11.6 && n % 9 == 0
+            if tap { next = (next * 7 + 11) % KEYS }
+            cat.tick(Input { time: t, dt: 0.015, x: if t < 1.0 { 1000.0 } else { 2200.0 }, y: 1300.0, width: 5120.0, height: 2880.0, unit: 1.16, reset: n == 0, pace, keys: if tap { 1u32 << next.to_u32() } else { 0u32 } })
+            if tap && cat.typist.form >= 0.85 { typed = typed + 1 }
+            sounds.keys(cat.typist.struck, cat.typist.form > 0.0)
+            let at = cat.path.center
+            let v = at.sub(last).length() / 0.015
+            if n > 70 && pace != TIED && !cat.path.pivoting { jolt = most(jolt, size_of(v - speed)) }
+            speed = v
+            last = at
+            if whole < 0.0 && cat.typist.form >= 1.0 { whole = t - 1.6; at_type = at }
+            if whole > 0.0 && t < 11.6 {
+                if tap { wanted = next }
+                // Four pictures after the key the paw has to be on it.
+                if n % 9 == 4 && wanted < KEYS && cat.state == .Type {
+                    let (u, v2) = key_place(wanted)
+                    if wanted == SPACE { u = if cat.typist.used_left { 8.0 } else { -8.0 } }
+                    let paw = if cat.typist.used_left { cat.pose.fl } else { cat.pose.fr }
+                    off = most(off, paw.sub(key_point(u, v2)).length())
+                    hits = hits + 1
+                }
+                if at.sub(at_type).length() > 0.01 { good = false }
+            }
+            if t > 11.6 && gone < 0.0 && cat.typist.form <= 0.0 { gone = t - 11.6 }
+        }
+        let ok = whole > 0.0 && whole < 3.5 && gone > 0.0 && gone < 3.2 && off < 1.6 && hits > 40 && jolt < 40.0 && cat.state != .Type && size_of(sounds.typed.to_f64() - typed.to_f64()) <= 1.0
+        if !ok { good = false }
+        std.sys.Stdio.eprintln("Typing at pace $pace: keyboard after ${near(whole * 100.0) / 100.0} s, $hits keys hit, ${sounds.typed} heard, furthest off ${near(off * 100.0) / 100.0}, hardest change ${near(jolt)}, gone after ${near(gone * 100.0) / 100.0} s${if ok { "" } else { "  WRONG" }}")
+    }
+    good
+}
+/// The panel in every language, tab and colour, at five scales.
+priv fn test_panel(m: u64, folder: str) needs { Gdi, Os, std.Unsafe } {
+    let kit = Kit.open(m)
+    let s = Studio.new(0, kit)
+    for id in 0..LANGUAGES { for tab in 0..3u64 { for k in 0..2u64 {
+        let scale = 1.0 + id.to_f64() * 0.25
+        let (w, h) = (std.f64.ceil(PANEL_W * scale).to_u64(), std.f64.ceil(PANEL_H * scale).to_u64())
+        let pixels = Os.memory(w * h * 4)
+        wipe(pixels, w * h * 4)
+        let picture = kit.picture(w, h, pixels)
+        let _ = Gdi.bitmap_dpi(picture, (96.0 * scale).to_f32(), (96.0 * scale).to_f32())
+        let g = kit.page(picture)
+        g.scale_by(scale)
+        s.tab = tab
+        s.dark = k == 1
+        s.reset = true
+        s.step(1.0, 0.016, TIED)
+        let now = Choice { coat: (id + tab) % COATS, size: 1, volume: 2, language: id, pace: id, yarn: tab != 1, paused: k == 1 }
+        s.draw_still(g, now)
+        s.draw_stage(g, now.coat, 0.0)
+        g.close()
+        let _ = kit.save_png(picture, "$folder\\$id$tab$k.png")
+        let _ = Gdi.bitmap_free(picture)
+        Os.memory_free(pixels)
+    } } }
+}
+/// The cat in a square picture. Returns where the corner of that picture belongs.
+priv fn draw_cat(page: Page, mut canvas: Canvas, cat: Kitten, coat: u64, side: f64, unit: f64, now: f64) -> (f64, f64) needs { Gdi, std.Unsafe } {
+    let (ox, oy) = (near(cat.x - side * 0.5), near(cat.y - side * 0.7))
+    let state = page.keep()
+    page.move_by(cat.x - ox, cat.y - oy)
+    page.scale_by(unit)
+    let _ = Gdi.smoothing(page.g, 4i32)
+    let _ = Gdi.interpolation(page.g, 6i32)
+    let _ = Gdi.offset_mode(page.g, 2i32)
+    let s = Shape.of(cat.pose, coat, now)
+    canvas.typist = if cat.typist.form > 0.0 || cat.typist.drops.len() > 0 { Option.Some(cat.typist.clone()) } else { Option.None }
+    canvas.draw(page, mut s)
+    page.back(state)
+    if cat.swallowed() {
+        let mouth = s.head.add(s.face.project(0.0, -7.6, 15.0).times(s.head_size))
+        let _ = Gdi.smoothing(page.g, 4i32)
+        draw_pointer(page, cat.age, cat.point_x - ox, cat.point_y - oy, cat.x - ox + mouth.x * unit, cat.y - oy + mouth.y * unit, unit, cat.grain, if coat == BLOOD { s.liquid.base } else { 0xffa9d8f2u32 })
+    }
+    if cat.ball {
+        let grip = s.grip()
+        let _ = Gdi.smoothing(page.g, 4i32)
+        draw_yarn(page, cat.x - ox + grip.x * unit, cat.y - oy + (grip.y + 6.0) * unit, side, unit, now)
+    }
+    (ox, oy)
+}
+priv fn three(n: u64) -> str { if n < 10 { "00$n" } else if n < 100 { "0$n" } else { "$n" } }

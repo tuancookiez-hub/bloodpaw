@@ -1,0 +1,210 @@
+/// The keyboard of blood. Pool, keyboard, drips and drops are one liquid: for every dot the distance to its edge, with soft joints.
+/// It goes into the cat's own picture, behind the front paws and before everything else.
+namespace paw
+
+priv const KEY_W: f64 = 42.0
+priv const KEY_H: f64 = 14.8
+priv const THICK: f64 = 4.0
+/// Where the ground is under the keyboard.
+priv const POOL_Y: f64 = 32.0
+
+priv fn melt(a: f64, b: f64, k: f64) -> f64 { let h = most(k - size_of(a - b), 0.0) / k; least(a, b) - h * h * k * 0.25 }
+priv fn slab(x: f64, y: f64, w: f64, h: f64, r: f64) -> f64 {
+    let (a, b) = (size_of(x) - w + r, size_of(y) - h + r)
+    let (c, d) = (most(a, 0.0), most(b, 0.0))
+    std.f64.sqrt(c * c + d * d) + least(most(a, b), 0.0) - r
+}
+/// A thread from one point to another, `ra` thick at one end and `rb` at the other.
+priv fn thread(x: f64, y: f64, ax: f64, ay: f64, bx: f64, by: f64, ra: f64, rb: f64) -> f64 {
+    let (px, py, dx, dy) = (x - ax, y - ay, bx - ax, by - ay)
+    let t = limit((px * dx + py * dy) / most(0.0001, dx * dx + dy * dy))
+    let (ex, ey) = (px - dx * t, py - dy * t)
+    std.f64.sqrt(ex * ex + ey * ey) - lerp(ra, rb, t)
+}
+priv fn front_paw(part: u8) -> bool { part == 4u8 || part == 5u8 || part == 8u8 || part == 9u8 }
+
+fn Canvas.brew(mut c: Canvas, s: Shape, t: Typist) {
+    let f = t.form
+    // Whoever types, the keyboard is of blood.
+    let blood = Liquid.of(BLOOD)
+    let k = c.n.to_f64()
+    let (cx, cy) = key_seen(t.yaw, 0.0, 0.0)
+    let (ax, ay) = key_seen(t.yaw, 1.0, 0.0)
+    let (bx, by) = key_seen(t.yaw, 0.0, 1.0)
+    let (ux, uy, vx, vy) = (ax - cx, ay - cy, bx - cx, by - cy)
+    let det = ux * vy - uy * vx
+    // It comes up out of the pool as a lump, spreads, and then the keys swell.
+    let grow = fade(f, 0.34, 0.74)
+    let there = fade(f, 0.28, 0.42)
+    let (half_w, half_h) = (lerp(7.0, KEY_W, grow), lerp(3.0, KEY_H, grow))
+    let my = lerp(POOL_Y - 1.0, cy, fade(f, 0.3, 0.66))
+    let pool = 41.0 * fade(f, 0.03, 0.34) * (1.0 - 0.22 * fade(f, 0.34, 0.60))
+    let neck = 8.0 * hold(f, 0.3, 0.42, 0.5, 0.8)
+    let pour = 2.2 * t.raise * hold(f, 0.0, 0.08, 0.3, 0.46)
+
+    let x0 = most_i(c.radius + 1i64, ((cx - 57.0 + X0) * k).to_i64())
+    let x1 = least_i(c.w - c.radius - 2i64, ((cx + 57.0 + X0) * k).to_i64())
+    let y0 = most_i(c.radius + 1i64, ((cy - (if pour > 0.05 { 48.0 } else { 34.0 }) + Y0) * k).to_i64())
+    let y1 = least_i(c.h - c.radius - 2i64, ((POOL_Y + 14.0 + Y0) * k).to_i64())
+    let w = (x1 - x0 + 1i64).to_u64()
+    let field = Vec.filled<f32>(w * (y1 - y0 + 1i64).to_u64(), 9.0f32)
+
+    // The drips under the front edge: a bead swells, its neck gets thin, and it falls.
+    let drips: Vec<(f64, f64, f64, f64, f64)> = []
+    if grow > 0.9 {
+        for i in 0..11u64 {
+            let n = i.to_f64()
+            let u = fraction(t.time * (0.24 + 0.05 * size_of(std.f64.sin(n * 2.1))) + n * 0.37)
+            let (px, py) = key_seen(t.yaw, -38.0 + 7.6 * n + 2.0 * std.f64.sin(n * 5.0), KEY_H - 0.5)
+            let top = py + THICK - 1.0
+            let long = (4.0 + 4.5 * size_of(std.f64.sin(n * 1.7 + 0.5))) * smooth(u / 0.72)
+            let fall = if u > 0.72 { (u - 0.72) / 0.28 } else { 0.0 }
+            drips.push((px, top, long * (1.0 - fade(fall, 0.0, 0.3)), fall, 1.2 + 0.7 * size_of(std.f64.sin(n * 2.9))))
+        }
+    }
+    let strings: Vec<(f64, f64, f64, f64, f64)> = []
+    for i in 0..2u64 {
+        let hand = if i == 0 { t.left } else { t.right }
+        if hand.age < 0.07 || hand.age > 0.40 || f < 0.85 { continue }
+        let (kx, ky) = key_seen(t.yaw, hand.to_u, hand.to_v)
+        strings.push((s.paws[i].x, s.paws[i].y + 3.0, kx, ky, 1.3 * fade(hand.age, 0.40, 0.08)))
+    }
+    // The edge is smooth, so every second dot is enough; those between are filled in after.
+    let coarse_w = (w + 1) / 2 + 1
+    let coarse_h = ((y1 - y0 + 1i64).to_u64() + 1) / 2 + 1
+    let coarse = Vec.filled<f32>(coarse_w * coarse_h, 9.0f32)
+    for gy in 0..coarse_h {
+        let y = (y0.to_f64() + 2.0 * gy.to_f64() + 0.5) / k - Y0
+        for gx in 0..coarse_w {
+            let x = (x0.to_f64() + 2.0 * gx.to_f64() + 0.5) / k - X0
+            let d = 9.0f64
+            if pool > 0.5 {
+                let (px, py) = ((x - cx) / pool, (y - POOL_Y) / (pool * 0.23))
+                let edge = 1.0 + 0.05 * std.f64.sin(6.0 * px + 2.0 * t.time) + 0.04 * std.f64.sin(9.0 * px - t.time)
+                d = (std.f64.sqrt(px * px + py * py) - edge) * pool * 0.32
+            }
+            if there > 0.0 {
+                let e = 9.0f64
+                for j in 0..3u64 {
+                    let (rx, ry) = (x - cx, y - my - THICK * 0.5 * j.to_f64())
+                    let (a, b) = ((rx * vy - ry * vx) / det, (ry * ux - rx * uy) / det)
+                    // While it is still soft its edge sways.
+                    let wave = (1.0 - fade(f, 0.7, 0.98)) * 1.1 * std.f64.sin(a * 0.35 + t.time * 9.0)
+                    e = least(e, slab(a, b * vy + wave, half_w, half_h * vy, 3.6))
+                }
+                d = melt(d, e + 5.0 * (1.0 - there), 3.5)
+            }
+            if neck > 0.2 { d = melt(d, thread(x, y, cx, POOL_Y, cx, my, neck * 1.4, neck), 5.0) }
+            if pour > 0.05 {
+                for i in 0..2u64 {
+                    let from = s.paws[i]
+                    let side = if i == 0 { 1.0 } else { -1.0 }
+                    let sway = 0.8 * std.f64.sin(y * 0.4 - t.time * 14.0)
+                    d = melt(d, thread(x + sway, y, from.x, from.y + 5.0, cx + 9.0 * side, POOL_Y, pour, pour * 0.65), 3.0)
+                }
+            }
+            for (px, top, long, fall, r) in drips {
+                if size_of(x - px) > 6.0 { continue }
+                if long > 0.1 { d = melt(d, thread(x, y, px, top, px, top + long, 2.0, r * (0.5 + 0.5 * long / 8.5)), 3.0) }
+                if fall > 0.0 { let q = y - top - 4.5 - fall * fall * 13.0; d = melt(d, std.f64.sqrt((x - px) * (x - px) + q * q * 0.7) - r, 1.2) }
+            }
+            // Blood sticks to a paw that lifts off a key, and is drawn out into a string until it tears.
+            for (sx, sy, kx, ky, thin) in strings { d = melt(d, thread(x, y, sx, sy, kx, ky, thin, thin * 1.5), 2.2) }
+            for o in t.drops {
+                let (px, py) = (x - o.x, y - o.y)
+                if size_of(px) < 5.0 && size_of(py) < 5.0 { d = melt(d, std.f64.sqrt(px * px + py * py) - o.r, 1.4) }
+            }
+            coarse[gy * coarse_w + gx] = d.to_f32()
+        }
+    }
+    for row in 0..field.len() / w {
+        let low = row / 2 * coarse_w
+        let high = low + (row % 2) * coarse_w
+        for i in 0..w {
+            let (a, b) = (i / 2, i / 2 + i % 2)
+            field[row * w + i] = (coarse[low + a] + coarse[low + b] + coarse[high + a] + coarse[high + b]) * 0.25f32
+        }
+    }
+
+    let ring = near(1.7 * k).to_i64()
+    let swell = 1.0 - fade(f, 0.995, 0.70)
+    for iy in y0 + 1i64..y1 {
+        let y = (iy.to_f64() + 0.5) / k - Y0
+        for ix in x0 + 1i64..x1 {
+            let q = (iy - y0).to_u64() * w + (ix - x0).to_u64()
+            let d = field[q].to_f64()
+            if d > 1.6 { continue }
+            let i = (iy * c.w + ix).to_u64()
+            if front_paw(c.parts[i]) { continue }
+            let x = (ix.to_f64() + 0.5) / k - X0
+            // The same thin light line as around the cat, so that it shows on a dark desktop.
+            let cover = limit((1.25 - d) * k + 0.5)
+            let body = limit(0.5 - d * k)
+            let colour = blood.border
+            if body > 0.0 {
+                let slope_x = (field[q + 1] - field[q - 1]).to_f64() * k * 0.5
+                let slope_y = (field[q + w] - field[q - w]).to_f64() * k * 0.5
+                let inside = -d
+                let round = 1.0 - limit(inside / 3.0)
+                // Dark at the rim, even within, and one sharp light from above.
+                let tone = blend(blood.deep, blood.base, fade(inside, 0.0, 2.4))
+                let light = limit((-slope_y * 0.86 - slope_x * 0.5) * round)
+                tone = blend(tone, blood.wet, fade(light, 0.52, 0.72) * hold(inside, 0.3, 0.8, 1.2, 1.9) * 0.8)
+                if swell > 0.0 && grow > 0.95 { tone = t.key_tone(blood, tone, x - cx, y - my, ux, uy, vx, vy, det, swell) }
+                colour = blend(colour, tone, body)
+                // The paws keep their outline on top of it.
+                let touch = false
+                for (jx, jy) in [(ring, 0i64), (-ring, 0i64), (0i64, ring), (0i64, -ring), (ring * 7i64 / 10i64, ring * 7i64 / 10i64), (-ring * 7i64 / 10i64, ring * 7i64 / 10i64), (ring * 7i64 / 10i64, -ring * 7i64 / 10i64), (-ring * 7i64 / 10i64, -ring * 7i64 / 10i64)] {
+                    if front_paw(c.parts[((iy + jy) * c.w + ix + jx).to_u64()]) { touch = true }
+                }
+                if touch { colour = blood.border }
+            }
+            c.pixels[i] = over(c.pixels[i], colour, cover)
+        }
+    }
+    c.left = least_i(c.left, x0)
+    c.right = most_i(c.right, x1)
+    c.top = least_i(c.top, y0)
+    c.bottom = most_i(c.bottom, y1)
+}
+/// Lays a full colour over a premultiplied dot.
+priv fn over(under: u32, colour: u32, cover: f64) -> u32 {
+    let a = (255.0 * cover + 0.5).to_u32()
+    let b = 255u32 - a
+    let out = 0u32
+    for i in 0..4u32 { let at = i * 8u32; out = out | (((((colour >> at) & 255u32) * a + ((under >> at) & 255u32) * b + 127u32) / 255u32) << at) }
+    out
+}
+/// The keys: rounded and lighter than the gaps. One that is hit goes down and gets wet.
+fn Typist.key_tone(t: Typist, l: Liquid, base: u32, x: f64, y: f64, ux: f64, uy: f64, vx: f64, vy: f64, det: f64, swell: f64) -> u32 {
+    let (u, v) = ((x * vy - y * vx) / det, (y * ux - x * uy) / det)
+    if size_of(u) > KEY_W || size_of(v) > KEY_H { return base }
+    let row = near(1.5 - v / 6.6)
+    let column = near(4.5 - u / 8.0)
+    if row < 0.0 || row > 3.0 { return base }
+    let i: u64 = SPACE
+    let wide = 19.0f64
+    if row < 3.0 {
+        if column < 0.0 || column > 9.0 { return base }
+        i = row.to_u64() * 10 + column.to_u64()
+        wide = 3.35
+    }
+    let (ku, kv) = key_place(i)
+    // They swell from the middle to both sides.
+    let big = fade(swell * 1.6 - size_of(ku) / 60.0, 0.0, 0.6)
+    if big <= 0.0 { return base }
+    let down = limit(t.down[i])
+    let (a, b) = (u - ku, (v - kv) * vy - 0.55 * down + 0.35)
+    let d = slab(a, b, wide * big, 1.9 * big, 1.2 * big)
+    let gap = blend(base, l.deep, 0.75 * big)
+    if d > 0.35 { return gap }
+    let top = blend(blend(l.base, l.glow, 0.45), blend(l.glow, l.wet, 0.15), down)
+    // Clots and runs over the keys: dark where it is thick, with a wet edge, creeping slowly towards the front.
+    let flow = std.f64.sin(u * 0.33 + 1.6 * std.f64.sin(v * 0.21 - t.time * 0.25)) + 0.7 * std.f64.sin(u * 0.81 - v * 0.26 + t.time * 0.35)
+    let clot = fade(flow, 0.45, 0.85) * big
+    let rim = hold(flow, 0.30, 0.45, 0.50, 0.66) * big
+    let tone = blend(top, blend(l.base, l.deep, 0.3), fade(b, 0.2, 2.1) * 0.8)
+    tone = blend(tone, l.wet, fade(slab(a + wide - 1.5, b + 0.75, 0.8, 0.3, 0.3), 0.45, -0.1) * 0.85 * big)
+    tone = blend(blend(tone, blend(l.base, l.deep, 0.62), 0.72 * clot), l.wet, 0.34 * rim)
+    blend(gap, tone, limit(0.5 - d * 1.6))
+}

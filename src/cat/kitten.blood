@@ -1,0 +1,457 @@
+/// What the cat decides to do. It knows the pointer and the buttons, but nothing of windows.
+namespace paw
+
+/// `x` and `y` are pixels from the corner of all screens together. `unit` is how many pixels one of the cat's units has.
+pub struct Input {
+    time: f64, dt: f64, x: f64, y: f64, width: f64, height: f64, unit: f64
+    press: i32 = 0i32, scroll: i32 = 0i32, volume: i32 = 0i32, grab: bool = false, busy: bool = false, reset: bool = false, demo: Act = .None, pace: u64 = TIED
+    // How many pixels one of the pointer's dots has.
+    grain: f64 = 1.0
+    // Keys that just went down: one bit for each place on the small keyboard.
+    keys: u32 = 0u32
+    // Whether it meows by itself.
+    chatty: bool = false
+}
+
+pub struct Kitten {
+    // For whoever draws it and plays its sounds.
+    pose: Posture, state: Act, hit: i32, voice: bool, ball: bool, x: f64, y: f64
+    path: Pursuit, feet: Footwork, shakes: Shakes
+    body: Posture, previous: Posture, anchor: V, play: V
+    rest: f64, age: f64, blend: f64, stride: f64, fast: f64, look: f64, slow: f64, blink: f64, pause: f64, look_x: f64, look_y: f64
+    busy_age: f64, hold: f64, held: f64, release: f64, quiet_wheel: f64, roll_speed: f64, roll_phase: f64, step: f64
+    swat_time: f64, calling: f64, queued: i32, volume: f64, ear: f64, ear_speed: f64, last_speed: f64
+    paw: i32, pending: i32, wheel_sign: f64, flat: f64, rubbed: f64, patience: f64, toward: f64, bite: i32, let_go: bool, point_x: f64, point_y: f64, grain: f64, typist: Typist, pounce: i32, pounce_age: f64, mark: V, leap_from: V, leap_to: V, air: f64, slide: f64, action: Act, manual: Act, duration: f64, said_at: f64, used_at: f64, soon: f64, lonely: f64, patient: f64, started: bool, standing: bool, fast_wake: bool
+}
+pub fn Kitten.new() -> Kitten { let k = fresh_kitten(V0, V0, 0.0); k.started = false; k }
+priv fn fresh_kitten(point: V, pixels: V, time: f64) -> Kitten {
+    let p = idle(0.0)
+    let shakes = Shakes.new()
+    shakes.clear(pixels, time, 0.0)
+    Kitten {
+        pose: p, state: .Idle, hit: 0i32, voice: false, ball: false, x: 0.0, y: 0.0, path: Pursuit.new(point), feet: Footwork.new(), shakes
+        body: p, previous: p, anchor: point, play: V0, rest: 0.0, age: 0.0, blend: 1.0, stride: 0.0, fast: 0.0, look: 0.0, slow: 0.0, blink: 0.0, pause: 0.0, look_x: 0.0, look_y: 0.0
+        busy_age: 0.0, hold: 0.0, held: 0.0, release: 0.0, quiet_wheel: 0.0, roll_speed: 0.0, roll_phase: 0.0, step: 0.0
+        swat_time: 0.0, calling: -1.0, queued: 0i32, volume: 0.0, ear: 0.0, ear_speed: 0.0, last_speed: 0.0
+        paw: 0i32, pending: 0i32, wheel_sign: 0.0, flat: 0.0, rubbed: 0.0, patience: 0.0, toward: 0.0, bite: 0i32, let_go: false, point_x: 0.0, point_y: 0.0, grain: 1.0, typist: Typist.new(), pounce: 0i32, pounce_age: 0.0, mark: point, leap_from: V0, leap_to: V0, air: 0.4, slide: 0.0, action: .Idle, manual: .None, duration: 0.0, said_at: -99.0, used_at: time, soon: -1.0, lonely: 0.0, patient: 150.0, started: true, standing: false, fast_wake: false
+    }
+}
+
+fn Kitten.change(mut k: Kitten, next: Act, seconds: f64) {
+    if k.action == next { return }
+    k.previous = k.body
+    k.action = next
+    k.age = 0.0
+    k.blend = seconds
+    if next == .Walk || next == .Run { k.stride = align_stride(next == .Run, k.body) }
+    if next == .Purr { k.flat = 0.0; k.rubbed = 0.0; k.patience = 0.0 }
+    if next == .Gulp { k.let_go = false }
+    if next == .Roll { k.roll_phase = 0.0; k.roll_speed = 0.0; k.quiet_wheel = 0.0 }
+    if next == .Wake || next == .Roll || next == .Purr || next == .Gulp || next == .Tumble || next == .Leap { k.feet.reset() }
+}
+
+/// Something chosen in the panel. Swats, calls and rolls come back as if the user had done them.
+fn Kitten.show_off(mut k: Kitten, mut f: Input, point: V) {
+    let name = f.demo
+    if name == .None { return }
+    k.manual = .None
+    if name == .PawLeft { f.press = 1i32; return }
+    if name == .PawRight { f.press = 2i32; return }
+    if name == .PawBoth { f.press = 3i32; return }
+    if name == .Meow { f.volume = 1i32; return }
+    if name == .Roll { f.scroll = 120i32; return }
+    if name == .Purr || name == .Tumble {
+        k.play = point
+        k.change(name, 0.12)
+        k.age = 0.0
+        k.path.pivoting = false
+        return
+    }
+    k.manual = name
+    k.duration = match name { .Wake => 2.8, .Wash => 2.45, .Knead => 2.65, .LieDown => 2.1, .Sleep => 4.3, .Stretch => 2.4, _ => 3.0 }
+    k.fast_wake = false
+    k.change(if name == .Stretch { Act.Idle } else { name }, if name == .Sit { 0.34 } else { 0.18 })
+    k.age = 0.0
+}
+
+fn Kitten.gait_now(mut k: Kitten, dt: f64) {
+    let (run, walking) = (k.action == .Run, k.action == .Walk)
+    let speed = k.path.curb
+    k.fast = if speed > 183.0 { k.fast + dt } else { 0.0 }
+    k.slow = if speed < 9.0 { k.slow + dt } else { 0.0 }
+    if speed > 185.0 && k.fast >= 0.075 * (1.0 - fade(speed, 190.0, 290.0)) { k.change(.Run, 0.115) }
+    else if (run && speed < 130.0) || (!run && !walking && speed > 19.0) || k.path.pivoting { k.change(.Walk, 0.13) }
+    else if !run && (!walking || k.slow > 0.05) { k.change(.Idle, 0.18) }
+}
+fn Kitten.gait(mut k: Kitten, dt: f64, run: bool) -> Posture {
+    let demo = k.manual == .Walk || k.manual == .Run
+    let length = if run { 100.0 } else { 40.0 }
+    let target = length * (if run { 2.9 } else { 2.4 })
+    let longer = if demo { 1.0 } else { bound(k.path.speed / target, 1.0, 1.32 + 0.48 * std.f64.pow(std.f64.sin(k.path.yaw), 4.0)) }
+    let rate = if demo { target / length } else { k.path.travel.dot(ahead(k.path.yaw)) / (length * longer) }
+    let free = k.path.pace != TIED
+    rate = if run { bound(rate, 1.6, if free { 8.0 } else { 4.6 }) } else if free { bound(rate, -4.5, 4.5) } else { bound(rate, -3.5, 3.5) }
+    k.stride = fraction(k.stride + dt * rate)
+    stride(run, k.stride, length * longer)
+}
+
+fn Kitten.tap(mut k: Kitten, button: i32, dt: f64) {
+    k.hit = 0i32
+    if button != 0i32 {
+        if k.paw == 0i32 || k.swat_time > 0.68 { k.paw = button; k.pending = 0i32; k.swat_time = 0.0 }
+        else if k.swat_time < 0.14 && (button | k.paw) == 3i32 { k.paw = 3i32 }
+        else { k.pending = button }
+    }
+    if k.paw == 0i32 { return }
+    let old = k.swat_time
+    k.swat_time = k.swat_time + dt / (if k.paw == 3i32 { 0.52 } else { 0.42 }) * (if k.swat_time >= 0.4 { 1.25 } else { 1.0 }) * (if k.pending != 0i32 { 1.7 } else { 1.0 })
+    if old < 0.4 && k.swat_time >= 0.4 { k.hit = k.paw }
+    if k.swat_time >= 1.0 || (k.pending != 0i32 && k.swat_time > 0.72) { k.paw = k.pending; k.pending = 0i32; k.swat_time = 0.0 }
+}
+/// Close enough to the place of the click, and looking at it.
+fn Kitten.may_leap(k: Kitten) -> bool {
+    let (gap, way) = (k.path.gap(k.mark), k.mark.sub(k.path.center))
+    gap > 45.0 + most(0.0, k.path.gait) / 11.0 && gap < 260.0 && size_of(short_way(std.f64.atan2(way.x, way.z) - k.path.yaw)) < 0.7 && (k.action == .Idle || k.action == .Walk || k.action == .Run)
+}
+/// Through the air to the place of the click. It is aimed while the cat crouches and does not change in flight.
+fn Kitten.fly(mut k: Kitten, dt: f64) {
+    k.hit = 0i32
+    let way = k.mark.sub(k.path.center)
+    if k.age < CROUCH {
+        k.path.yaw = short_way(k.path.yaw + short_way(std.f64.atan2(way.x, way.z) - k.path.yaw) * follow(14.0, dt))
+        k.path.target = k.path.yaw
+        // It skids into the crouch.
+        k.path.center = k.path.center.add(ahead(k.path.yaw).times(k.slide * dt))
+        k.slide = k.slide * std.f64.exp(-dt * 11.0)
+        k.leap_from = k.path.center
+        k.leap_to = k.mark.sub(ahead(k.path.yaw).times(REACH))
+        k.air = 0.24 + k.leap_to.sub(k.leap_from).length() / 1000.0
+    }
+    let (old, now) = (k.age - CROUCH, k.age + dt - CROUCH)
+    if now > 0.0 && old < k.air { k.path.center = k.leap_from.mix(k.leap_to, limit(now / k.air)) }
+    if old < k.air && now >= k.air { k.hit = 3i32 }
+    if now > k.air + LANDED { k.change(.Idle, 0.16); k.pause = 0.12 }
+}
+/// The paw lands on the pointer.
+fn Kitten.strike(k: Kitten, mut p: Posture, point: V, weight: f64) {
+    swat(mut p, k.paw, k.swat_time, k.path.yaw, weight)
+    let (forward, side) = (ahead(k.path.yaw + p.yaw), beside(k.path.yaw + p.yaw))
+    let offset = point.sub(k.path.center).sub(forward.times(40.0)).sub(side.times(if k.paw == 3i32 { 0.0 } else if k.paw == 1i32 { 5.0 } else { -5.0 }))
+    offset = offset.times(least(1.0, 26.0 / most(0.1, offset.length())) * hold(k.swat_time, 0.16, 0.40, 0.55, 0.83))
+    let correction = v(offset.dot(side), 0.0, offset.dot(forward))
+    if k.paw != 2i32 { p.fl = p.fl.add(correction) }
+    if k.paw != 1i32 { p.fr = p.fr.add(correction) }
+}
+fn Kitten.aim(mut k: Kitten, mut p: Posture, dt: f64, weight: f64) {
+    let aim = k.path.cursor.add(k.path.velocity.times(0.12)).sub(k.path.center)
+    let yaw = short_way(std.f64.atan2(aim.x, aim.z) - k.path.yaw)
+    let attention = follow(18.0, dt)
+    k.look = lerp(k.look, bound(yaw, -0.85, 0.85), attention)
+    k.look_x = lerp(k.look_x, bound((yaw - k.look) * 2.4 + 0.33 * k.look, -1.0, 1.0), attention)
+    k.look_y = lerp(k.look_y, bound((aim.length() - 42.0) * 0.013, -0.6, 0.6), attention)
+    p.look.x = p.look.x + k.look * weight
+    p.gaze_x = p.gaze_x + k.look_x * weight
+    p.gaze_y = p.gaze_y + k.look_y * weight
+}
+/// When it meows by itself: hello when it appears or somebody comes back, sometimes after a click beside it, and now and then for attention.
+fn Kitten.chat(mut k: Kitten, f: Input, moved: bool, far: bool, dt: f64) -> i32 {
+    if !f.chatty { return 0i32 }
+    if k.calling >= 0.0 { k.said_at = f.time }
+    let quiet = f.time - k.said_at
+    let dice = fraction(size_of(std.f64.sin(f.time * 12.9898)) * 43758.5453)
+    let used = moved || f.press != 0i32 || f.scroll != 0i32 || f.keys != 0u32
+    if used && f.time - k.used_at > 90.0 { k.soon = 0.8 }
+    if used { k.used_at = f.time }
+    // After the swat, not into it.
+    if f.press != 0i32 && !far && quiet > 20.0 && k.soon < 0.0 && dice < 0.5 { k.soon = 1.0 }
+    // Only while somebody is there, and never into their typing.
+    if f.time - k.used_at < 30.0 { k.lonely = k.lonely + dt }
+    if k.lonely > k.patient && quiet > 20.0 && !moved && (k.action == .Idle || k.action == .Sit) {
+        k.lonely = 0.0
+        k.patient = 150.0 + 180.0 * dice
+        k.soon = 0.01
+    }
+    if k.soon < 0.0 { return 0i32 }
+    k.soon = k.soon - dt
+    if k.soon >= 0.0 { return 0i32 }
+    k.soon = -1.0
+    if k.typist.busy() || f.time - k.typist.last < 3.0 { 0i32 } else { 1i32 }
+}
+fn Kitten.speak(mut k: Kitten, key: i32, dt: f64) {
+    k.voice = false
+    if key != 0i32 { k.queued = key }
+    if k.queued != 0i32 && k.action != .Tumble && k.action != .Purr && k.action != .Gulp && k.action != .Roll && k.action != .Wake {
+        k.volume = if k.queued == -2i32 { 0.2 } else if k.queued < 0i32 { 0.57 } else { 1.0 }
+        k.calling = 0.0
+        k.voice = true
+        k.queued = 0i32
+        if std.f64.cos(k.path.yaw) < 0.45 && k.path.seen < 30.0 { k.path.pivot(-PI / 4.0, 330.0 / REACH) }
+    }
+    if k.calling >= 0.0 {
+        k.calling = k.calling + dt
+        if k.calling > 1.1 { k.calling = -1.0 }
+    }
+}
+/// Eating the pointer. A click, a drag or the wheel brings it back at once, and leading it away makes the cat spit it out sooner.
+fn Kitten.eat(mut k: Kitten, f: Input, point: V, dt: f64) {
+    let away = point.sub(k.path.center)
+    if k.age < SNAP_AT { k.toward = bound(away.x / 40.0, -1.0, 1.0) }
+    if f.press != 0i32 || f.grab || f.scroll != 0i32 { k.let_go = true }
+    if k.age >= SHUT_AT && k.age < SPIT_AT && (k.let_go || seen_length(away) > 85.0) { k.age = SPIT_AT }
+    if k.age < SHUT_AT && k.age + dt >= SHUT_AT { k.bite = 1i32 }
+    if k.age <= SPIT_AT && k.age + dt > SPIT_AT { k.bite = 2i32 }
+}
+/// Whether the real pointer is out of sight now.
+pub fn Kitten.swallowed(k: Kitten) -> bool { k.action == .Gulp && !k.let_go && k.age >= SNAP_AT && k.age < BACK_AT }
+priv fn on_ground(pixels: V, unit: f64) -> V { v(pixels.x / unit, 0.0, pixels.z / (unit * BELOW)) }
+
+fn Kitten.direct(mut k: Kitten, mut f: Input, pixels: V, point: V, dt: f64) {
+    let moved = seen_length(point.sub(k.anchor)) > 2.5
+    k.typist.hear(f.keys, f.time)
+    let event = f.grab || f.press != 0i32 || f.scroll != 0i32 || f.volume != 0i32 || (k.typist.want && (k.action == .Sleep || k.action == .LieDown))
+    if moved || event {
+        k.anchor = point
+        if k.action != .Roll { k.path.pivoting = false }
+        k.manual = .None
+        if (k.action == .Sleep || k.action == .LieDown) && f.scroll == 0i32 {
+            k.fast_wake = true
+            k.shakes.clear(pixels, f.time, 0.0)
+            k.change(.Wake, 0.3)
+        }
+    }
+    let free = f.pace != TIED
+    let far = free && k.path.gap(point) > NEAR
+    k.busy_age = if f.busy { k.busy_age + dt } else { 0.0 }
+    let demo = f.demo != .None
+    k.show_off(mut f, point)
+    if k.manual != .None && k.age >= k.duration { k.manual = .None }
+    let playing = k.action == .Tumble || k.action == .Purr || k.action == .Gulp
+    if playing || f.scroll != 0i32 || f.grab || k.manual != .None { k.shakes.clear(pixels, f.time, 0.16) }
+    let shake = k.shakes.push(pixels, f.time)
+    if shake > 0i32 && !playing {
+        k.change(if shake == 2i32 { Act.Tumble } else { Act.Purr }, 0.14)
+        k.play = on_ground(k.shakes.middle, f.unit)
+        k.path.pivoting = false
+        playing = true
+    }
+    // It stays down for as long as the pointer rubs it.
+    if k.action == .Purr && k.path.seen > 25.0 { k.rubbed = k.flat }
+    // But not for ever.
+    k.patience = most(0.0, k.patience + (if k.action == .Purr && k.flat > 0.9 && k.flat - k.rubbed < 0.35 { dt } else { -2.0 * dt }))
+    k.bite = 0i32
+    if k.action == .Purr && k.patience > 4.4 && f.press == 0i32 && !f.grab { k.change(.Gulp, 0.22) }
+    if k.action == .Gulp { k.eat(f, point, dt) }
+    let purred = k.action == .Purr
+    if (k.action == .Tumble && k.age >= 3.6) || (k.action == .Purr && ((k.flat >= 2.4 && k.flat - k.rubbed > 1.3) || seen_length(point.sub(k.play)) > 175.0 || f.press != 0i32 || f.grab)) || (k.action == .Gulp && k.age >= EATEN_AT) {
+        k.change(.Idle, if purred { 0.45 } else { 0.18 })
+        if purred { k.pause = 0.4 }
+        playing = false
+        k.release = 0.25
+    }
+    if f.scroll != 0i32 && !playing {
+        k.change(.Roll, 0.117)
+        k.quiet_wheel = 0.0
+        k.wheel_sign = if f.scroll > 0i32 { 1.0 } else { -1.0 }
+        // Far from the pointer it rolls there, and only beside it on the spot.
+        if far { k.path.going = true; k.path.pivoting = false }
+        else if k.path.seen < 35.0 { k.path.pivot(-k.wheel_sign * 1.135, 260.0 / REACH) }
+    }
+    if k.action == .Roll {
+        k.quiet_wheel = k.quiet_wheel + dt
+        let over = k.quiet_wheel > (if far { 0.35 } else { 0.16 })
+        let speed = if over { 3.3 } else { 1.18 + fade(size_of(f.scroll.to_f64()), 120.0, 480.0) * 2.0 }
+        // On its way it turns as fast as the ground goes by, like a ball.
+        if far { speed = bound(k.path.gait / 125.0, 1.3, 4.5) }
+        k.roll_speed = lerp(k.roll_speed, speed, follow(14.0, dt))
+        let next = k.roll_phase + k.roll_speed * dt
+        if over && std.f64.floor(next + 0.1) > std.f64.floor(k.roll_phase + 0.1) {
+            // Back on its feet: it runs on, or stands still for a moment when it is there.
+            if far { k.change(if k.path.gait > 185.0 { Act.Run } else { Act.Walk }, 0.2) } else { k.change(.Idle, 0.255); k.pause = 0.255 }
+        }
+        k.roll_phase = next
+    }
+    let call = k.chat(f, moved, far, dt)
+    k.speak(if f.volume != 0i32 { f.volume } else { call }, dt)
+    let holding = ((f.grab && (!far || k.held > 0.0)) || k.manual == .Stretch) && !playing
+    if playing || holding || k.action == .Roll {
+        k.paw = 0i32
+        k.pending = 0i32
+        k.hit = 0i32
+        if playing { k.calling = -1.0 }
+    } else {
+        // A click far away: it runs there, crouches and leaps at the spot. If it has come too close for that, it swats.
+        if (far || k.action == .Leap) && f.press != 0i32 && !demo {
+            k.pounce = f.press
+            k.pounce_age = 0.0
+            f.press = 0i32
+            if k.action != .Leap || k.age > CROUCH { k.mark = point }
+        }
+        else if k.pounce != 0i32 {
+            k.pounce_age = k.pounce_age + dt
+            if f.press != 0i32 || k.pounce_age > 14.0 { k.pounce = 0i32 }
+            else if k.action != .Leap {
+                if k.may_leap() && k.paw == 0i32 { k.pounce = 0i32; k.path.pivoting = false; k.slide = most(0.0, k.path.gait); k.change(.Leap, 0.10) }
+                else if k.path.gap(k.mark) < 20.0 { f.press = k.pounce; k.pounce = 0i32 }
+            }
+        }
+        if k.action == .Leap { k.fly(dt) } else { k.tap(f.press, dt) }
+    }
+    // Typing ends after a while without a key, and sooner when the pointer leads away or there is something else to do.
+    let quiet = f.time - k.typist.last
+    if quiet > 1.8 || (quiet > 0.6 && k.path.gap(point) > NEAR && k.path.seen > 60.0) || playing || holding || k.action == .Roll || k.paw != 0i32 || k.pounce != 0i32 || k.action == .Leap || k.manual != .None { k.typist.stop() }
+    let typing = k.typist.busy() && !playing && !holding && k.action != .Roll && k.manual == .None
+    if typing { k.path.pivoting = false }
+    k.path.halt = typing || k.action == .Purr || k.action == .Gulp
+    k.path.face = if typing { TYPE_YAW } else if k.action == .Gulp { -0.25 } else { -PI / 4.0 }
+    if k.action == .Purr && (k.flat > 0.0 || size_of(short_way(k.path.face - k.path.yaw)) < 0.45) { k.flat = k.flat + dt }
+    k.held = if holding { k.held + dt } else { 0.0 }
+    k.hold = bound(k.hold + (if holding { dt / 0.24 } else { -dt / 0.2 }), 0.0, 1.0)
+    k.ball = holding
+    if moved || event || k.manual != .None || k.paw != 0i32 || k.calling >= 0.0 || playing || k.action == .Roll || k.action == .Wake || k.action == .Leap || k.pounce != 0i32 || k.ball || demo || typing || (free && k.path.going) { k.rest = 0.0; k.standing = false }
+    else { k.rest = k.rest + dt }
+    if k.rest > 0.5 && !k.standing && !k.path.pivoting {
+        k.standing = true
+        let goal = k.path.rest_direction(f.width / f.unit, f.height / f.unit / BELOW)
+        if size_of(short_way(k.path.yaw - goal)) > 0.04 { k.path.pivot(goal, 95.0 / REACH) }
+    }
+    if k.action == .Tumble && k.age > 0.37 && k.age < 1.48 { k.path.yaw = k.path.yaw + short_way(-PI / 4.0 - k.path.yaw) * least(1.0, dt / most(dt, 1.44 - k.age)) }
+    // To the place that was clicked, wherever the pointer has gone since.
+    let pursued = if k.pounce != 0i32 && free { k.mark } else { point }
+    if holding { pursued = pursued.add(v(0.0, 0.0, 7.5 / BELOW)) }
+    let brake = k.shakes.count >= 2i32 || k.action == .Purr
+    if k.action == .Purr { pursued = k.play } else if brake { pursued = on_ground(k.shakes.middle, f.unit) }
+    k.release = most(0.0, k.release - dt)
+    let lead = if brake { V0 } else { k.path.velocity }
+    // It stays where it is while it plays, gets up or does what was chosen in the panel.
+    let stay = k.action == .Tumble || k.action == .Leap || (free && (k.action == .Wake || k.pause > 0.0 || (k.manual != .None && k.manual != .Stretch)))
+    k.path.follow(pursued, lead, dt, stay, brake, k.release > 0.0)
+    if playing || k.action == .Roll || k.action == .Leap || (k.manual != .None && k.manual != .Stretch) { return }
+    if k.action == .Wake && k.age < (if k.fast_wake { 0.29 } else { 2.8 }) && k.manual == .None && !event { return }
+    if typing {
+        if size_of(k.path.gait) < 25.0 { k.change(.Type, 0.28) } else { k.gait_now(dt) }
+        return
+    }
+    if k.busy_age > 0.22 && k.path.seen < 25.0 && !(free && k.path.going) { k.change(.Loading, 0.31) }
+    else if k.rest > 2.2 && !k.path.pivoting {
+        if k.action == .LieDown && k.age >= 1.51 { k.change(.Sleep, 0.14) }
+        else if k.action != .Sleep { k.change(.LieDown, 0.13) }
+    }
+    else if k.rest >= 1.0 && !k.path.pivoting { k.change(.Sit, 0.34) }
+    else if k.pause > 0.0 { k.pause = k.pause - dt }
+    else { k.gait_now(dt) }
+}
+
+fn Kitten.base(mut k: Kitten, dt: f64) -> Posture {
+    let age = k.age
+    match k.action {
+        .Walk => k.gait(dt, false)
+        .Run => k.gait(dt, true)
+        .Sit => sit(age, false)
+        .Loading => {
+            if k.manual == .Loading || k.rest >= 1.0 { return sit(age, true) }
+            let p = idle(age)
+            p.spinner = 1.0
+            p
+        }
+        .LieDown => {
+            let asked = k.manual == .LieDown
+            let u = limit((if asked { 0.0 } else { 0.2775 }) + age / 2.1)
+            let p = settle(u)
+            if !asked { p.snooze = fade(u, 0.91, 0.99) }
+            p
+        }
+        .Sleep => asleep(age)
+        .Type => k.typist.pose(age)
+        .Wake => wake_up(limit(if k.fast_wake { age / 0.88 } else { age / 2.8 }))
+        .Roll => roll_over(k.roll_phase)
+        .Purr => belly(k.flat, fade(k.patience, 3.3, 4.2))
+        .Gulp => gulp(k.age, k.toward)
+        .Leap => leap(k.age, k.air, 16.0 + 40.0 * k.air)
+        .Tumble => tumble(limit(age / 3.6))
+        .Wash => wash(limit(age / 2.45))
+        .Knead => knead(limit(age / 2.65))
+        _ => idle(age)
+    }
+}
+
+/// Small things that make it look alive: ears that spring, blinking, a tilted head and the tip of the tail.
+fn Kitten.enliven(mut k: Kitten, mut p: Posture, dt: f64) {
+    let busy = k.action == .Tumble || k.action == .Roll || k.action == .Sleep || k.action == .Wake
+    let push = bound((k.path.speed - k.last_speed) / most(0.008, dt) * 0.00045, -0.28, 0.28) + (if k.hit != 0i32 { 0.26 } else { 0.0 })
+    k.last_speed = k.path.speed
+    let steps = most(1.0, std.f64.ceil(dt / 0.012))
+    let h = dt / steps
+    for _ in 0..steps.to_u64() {
+        k.ear_speed = k.ear_speed + (-k.ear * 260.0 - k.ear_speed * 16.0 + push * 42.0) * h
+        k.ear = bound(k.ear + k.ear_speed * h, -0.35, 0.35)
+        push = 0.0
+    }
+    k.blink = k.blink + dt
+    if k.blink > 4.4 { k.blink = k.blink - 4.4 }
+    if !busy && p.open > 0.6 && p.happy < 0.3 && p.dizzy < 0.1 { p.open = least(p.open, 1.0 - 0.95 * hold(k.blink, 3.82, 3.90, 3.95, 4.06)) }
+    if busy {
+        if k.action == .Sleep { p.blush = most(p.blush, 0.34); p.smile = most(p.smile, 0.38) }
+        return
+    }
+    let mood = fade(k.path.seen, 15.0, 240.0) * 0.45 + (if k.paw != 0i32 { 0.85 } else { 0.0 }) + (if k.calling >= 0.0 { 0.7 } else { 0.0 }) + (if k.hold > 0.0 { 0.75 } else { 0.0 })
+    let excited = limit(mood + (if k.action == .Purr { 0.95 } else if k.action == .Knead { 0.78 } else if k.action == .Type { 0.45 } else if k.action == .Wash { 0.62 } else { 0.0 }))
+    let twitch = bump(fraction(k.step * 0.22), 0.68, 0.045)
+    let turn = bound(k.path.turn_rate * 0.022, -0.12, 0.12)
+    let sine = std.f64.sin(k.step * 3.4)
+    p.ear_l = p.ear_l + 0.04 * sine + 0.11 * twitch + k.ear + turn
+    p.ear_r = p.ear_r + 0.04 * std.f64.sin(k.step * 3.4 + 0.9) + k.ear - turn
+    p.spread_l = p.spread_l + 0.06 * twitch + 0.05 * excited + size_of(k.ear) * 0.45
+    p.spread_r = p.spread_r + 0.05 * excited + size_of(k.ear) * 0.45
+    if k.action == .Idle || k.action == .Sit { p.look.z = p.look.z + bound(k.look * 0.28, -0.20, 0.20) + 0.05 * std.f64.sin(k.step * 2.1) }
+    p.tilt_tip = p.tilt_tip + 0.26 * std.f64.sin(k.step * 3.1) + 0.35 * excited * std.f64.sin(k.step * 5.8)
+    p.spark = limit(p.spark + excited * 0.85 + 0.25 * fade(k.path.speed, 12.0, 180.0))
+    p.smile = limit(p.smile + 0.45 + 0.45 * excited + (if k.action == .Sit { 0.28 } else { 0.0 }))
+    p.blush = limit(p.blush + 0.20 + 0.62 * excited + (if p.happy > 0.4 { 0.35 } else { 0.0 }))
+}
+
+pub fn Kitten.tick(mut k: Kitten, given: Input) {
+    let f = Input { time: given.time, dt: given.dt, x: given.x, y: given.y, width: given.width, height: given.height, unit: if given.unit > 0.0 { given.unit } else { 1.0 }, press: given.press, scroll: given.scroll, volume: given.volume, grab: given.grab, busy: given.busy, reset: given.reset, demo: given.demo, grain: given.grain, pace: if given.pace < PACES { given.pace } else { TIED }, keys: given.keys, chatty: given.chatty }
+    let dt = bound(f.dt, 0.001, 0.06)
+    let pixels = v(f.x, 0.0, f.y)
+    let point = on_ground(pixels, f.unit)
+    if !k.started || f.reset {
+        // The voice it still wants to raise is forgotten too, as everything else.
+        let said = if k.started { k.said_at } else { -99.0 }
+        k = fresh_kitten(point, pixels, f.time)
+        k.said_at = said
+        if f.time - said > 30.0 { k.soon = 1.5 }
+        dt = 0.016
+    }
+    k.step = k.step + dt
+    k.point_x = f.x
+    k.point_y = f.y
+    k.grain = f.grain
+    k.path.pace = f.pace
+    k.path.observe(point, f.time)
+    k.direct(mut f, pixels, point, dt)
+    k.age = k.age + dt
+
+    let settled = k.action == .Type && k.age > 0.25 && size_of(short_way(TYPE_YAW - k.path.yaw)) < 0.12
+    k.typist.step(dt, settled, k.path.yaw)
+    let target = k.base(dt)
+    let t = if k.blend > 0.0 { smooth(k.age / k.blend) } else { 1.0 }
+    k.body = if t < 1.0 { k.previous.mix(target, t) } else { target }
+    let p = k.body
+    let a = k.action
+    if a == .Wake { p.snooze = p.snooze * fade(k.age, 0.10, 0.0) }
+    let resting = a == .Sit || a == .Loading || a == .Type
+    let lifted = a == .Roll || (a == .Purr && k.flat > 0.0) || a == .Gulp || a == .Leap || a == .Tumble || a == .Sleep || a == .LieDown || a == .Wake || a == .Wash
+    let whole = lifted || a == .Knead || a == .Purr
+    k.path.sway(mut p, dt, if whole { 0.0 } else if resting { 0.18 } else { 1.0 })
+    k.aim(mut p, dt, if k.paw != 0i32 || !(whole || resting) { 1.0 } else { 0.0 })
+    if k.paw != 0i32 { k.strike(mut p, point, fade(k.path.speed, 25.0, 160.0)) }
+    if k.calling >= 0.0 { call_out(mut p, k.calling, k.volume) }
+    if k.hold > 0.0 { carry(mut p, k.held, smooth(k.hold)) }
+    k.enliven(mut p, dt)
+    k.feet.plant(mut p, k.path, dt, k.paw, a == .Idle || resting, lifted, if a == .Type { most(k.hold, k.typist.reach()) } else { k.hold })
+    p.yaw = p.yaw + k.path.yaw
+    k.pose = p
+    k.state = if a == .Tumble || a == .Purr || a == .Gulp || a == .Roll { a } else if k.ball { Act.Stretch } else if k.paw != 0i32 { if k.paw == 1i32 { Act.PawLeft } else if k.paw == 2i32 { Act.PawRight } else { Act.PawBoth } } else if k.calling >= 0.0 { Act.Meow } else { a }
+    k.x = k.path.center.x * f.unit
+    k.y = k.path.center.z * f.unit * BELOW
+}

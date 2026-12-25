@@ -1,0 +1,84 @@
+/// How a real cat gets to the pointer: it notices, looks, sets off, gathers speed, runs a curve, slows down and walks the last bit.
+/// It has a pace of its own, however fast the pointer moves.
+namespace paw
+
+/// The last pace is the original's, which ties the cat to the pointer.
+priv const PACES: u64 = 5
+priv const TIED: u64 = 4
+/// How long it watches before it sets off.
+priv const NOTICE: f64 = 0.2
+/// Further from its place than this it has not arrived.
+priv const NEAR: f64 = 30.0
+
+/// Top speed for a short way and for a long one, the most it ever does, and how quickly it speeds up.
+priv fn powers(pace: u64) -> (f64, f64, f64, f64) {
+    if pace == 0 { (95.0, 125.0, 155.0, 250.0) } else if pace == 1 { (190.0, 320.0, 460.0, 450.0) } else if pace == 2 { (310.0, 520.0, 640.0, 700.0) } else { (470.0, 760.0, 800.0, 1100.0) }
+}
+/// How far the pointer is from where it should be, in front of the nose.
+pub fn Pursuit.gap(c: Pursuit, point: V) -> f64 { point.sub(c.center).length() - REACH }
+
+fn Pursuit.stroll_step(mut c: Pursuit, point: V, h: f64) {
+    let ray = point.sub(c.center)
+    let d = ray.length()
+    let gap = d - REACH
+    if c.halt {
+        c.going = false
+        c.notice = 0.0
+        c.gait = c.gait - bound(c.gait, -900.0 * h, 900.0 * h)
+        c.center = c.center.add(ahead(c.yaw).times(c.gait * h))
+        if size_of(c.gait) < 40.0 { c.steer(short_way(c.face - c.yaw), 5.0, h) } else { c.turn_rate = c.turn_rate * std.f64.exp(-h * 14.0) }
+        c.target = c.yaw
+        return
+    }
+    if c.pivoting && gap > NEAR { c.pivoting = false }
+    if c.pivoting {
+        // Around the pointer, to face the viewer.
+        c.gait = 0.0
+        c.target = c.target + bound(short_way(c.goal - c.target), -c.turn_speed * h, c.turn_speed * h)
+        c.steer(short_way(c.target - c.yaw), 6.5, h)
+        let step = ray.sub(ahead(c.yaw).times(REACH))
+        c.center = c.center.add(step.times(least(1.0, most(110.0, c.turn_speed * REACH * 1.1) * h / most(0.0001, step.length()))))
+        return
+    }
+    // Too close to the pointer there is no direction to turn to.
+    let error = if d < 0.35 * REACH { 0.0 } else { short_way(std.f64.atan2(ray.x, ray.z) - c.yaw) }
+    let close = d < 0.5 * REACH
+    if !c.going {
+        c.notice = if gap > 14.0 || close || size_of(error) > 0.9 { c.notice + h } else { 0.0 }
+        if c.notice > NOTICE { c.going = true; c.notice = 0.0 }
+    } else if gap < 3.0 && d > 0.6 * REACH && size_of(error) < 0.15 && size_of(c.gait) < 18.0 { c.going = false }
+    if !c.going {
+        c.gait = c.gait * std.f64.exp(-h * 14.0)
+        c.turn_rate = c.turn_rate * std.f64.exp(-h * 14.0)
+        c.yaw = short_way(c.yaw + c.turn_rate * h)
+    } else {
+        // The faster it runs, the wider its curves.
+        c.steer(error, lerp(6.5, 3.4, limit(c.gait / 600.0)), h)
+        c.target = c.yaw
+        let (short, long, top, push) = powers(c.pace)
+        // Away from the viewer the way looks shorter, so there it may run faster.
+        let boost = std.f64.pow(seen_length(ahead(c.yaw)), -0.6)
+        let wish = least(top, lerp(short, long, fade(gap, 150.0, 900.0)) * boost)
+        wish = least(wish, least(75.0 + 2.2 * most(0.0, gap), most(14.0, 5.0 * gap)))
+        // First round, then on: it does not run where it is not looking.
+        wish = wish * lerp(1.0, 0.12, fade(size_of(error), 0.5, 1.9))
+        if gap <= 1.0 { wish = if d < 0.62 * REACH { -50.0 } else { 0.0 } }
+        c.gait = c.gait + bound(wish - c.gait, -1400.0 * h, push * h)
+    }
+    c.center = c.center.add(ahead(c.yaw).times(c.gait * h))
+}
+fn Pursuit.steer(mut c: Pursuit, error: f64, most_rate: f64, h: f64) {
+    c.turn_rate = bound(c.turn_rate + h * (170.0 * error - 26.0 * c.turn_rate), -most_rate, most_rate)
+    c.yaw = short_way(c.yaw + h * c.turn_rate)
+}
+
+/// The same place on the screen when one unit gets another size: `k` is the old size by the new one.
+pub fn Kitten.rescale(mut k: Kitten, r: f64) {
+    k.path.center = k.path.center.times(r)
+    k.path.cursor = k.path.cursor.times(r)
+    k.path.before = k.path.before.times(r)
+    for i in 0..TRACK { k.path.recent[i] = k.path.recent[i].times(r) }
+    k.anchor = k.anchor.times(r)
+    k.play = k.play.times(r)
+    k.feet.reset()
+}

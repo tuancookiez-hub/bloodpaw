@@ -1,0 +1,187 @@
+/// The words of the panel in five languages.
+namespace paw
+
+priv const LANGUAGES: u64 = 5
+priv fn language_name(n: u64) -> str { let all: Vec<str> = ["简体中文", "繁體中文", "English", "日本語", "한국어"]; all[n].clone() }
+
+pub struct Words {
+    tray_text: str, studio_title: str, stage_title: str, hotkey_hint: str, tab_look: str, tab_actions: str, tab_settings: str, coat_section: str, random_coat: str, size_section: str, volume_section: str, pace_section: str, yarn_label: str, blood_label: str, language_section: str, panel_open: str, panel_hide: str, pause: str, resume: str, quit: str, mute: str, timeout: str, running_note: str, paused_note: str
+    coats: Vec<str>, sizes: Vec<str>, studio_actions: Vec<str>, quick_chips: Vec<str>, paces: Vec<str>
+}
+priv fn words(n: u64) -> Words {
+    if n == 0 {
+        // Simplified Chinese (zh-CN)
+        return Words {
+            tray_text: "BloodPaw · Alt+P 或单击打开面板，双击退出"
+            studio_title: "BloodPaw Studio"
+            stage_title: "实时互动舞台"
+            hotkey_hint: "按 Alt+P 随时打开/隐藏面板；关闭窗口仅隐藏，小猫继续在桌面陪伴。"
+            tab_look: "外观花色"
+            tab_actions: "动作预览"
+            tab_settings: "音效与语言"
+            coat_section: "选择猫咪"
+            random_coat: "随机换一只"
+            size_section: "猫咪体型"
+            volume_section: "音效音量"
+            pace_section: "跟随速度"
+            paces: ["慵懒", "悠闲", "自然", "快速", "紧贴"]
+            yarn_label: "拖动鼠标时显示毛线球"
+            blood_label: "打字时召唤血之键盘"
+            language_section: "界面语言"
+            panel_open: "打开面板"
+            panel_hide: "隐藏面板"
+            pause: "暂停跟随"
+            resume: "继续跟随"
+            quit: "退出 BloodPaw"
+            mute: "静音"
+            timeout: "启动超时"
+            running_note: "正在桌面陪伴中"
+            paused_note: "已暂停桌面跟随"
+            coats: ["血猫", "布偶猫", "英国短毛猫"]
+            sizes: ["小号", "中号", "大号"]
+            studio_actions: ["洗脸", "踩奶", "依次三连拍", "喵一声", "左爪拍击", "右爪拍击", "双爪拍击", "团身翻滚", "趴下撒娇", "转晕跌倒", "睡觉打盹", "伸懒腰醒来"]
+            quick_chips: ["洗脸", "踩奶", "三连拍"]
+        }
+    }
+    if n == 1 {
+        // Traditional Chinese (zh-TW)
+        return Words {
+            tray_text: "BloodPaw · Alt+P 或單擊打開面板，雙擊退出"
+            studio_title: "BloodPaw Studio"
+            stage_title: "即時互動舞台"
+            hotkey_hint: "按 Alt+P 隨時打開/隱藏面板；關閉視窗僅隱藏，小貓繼續陪伴桌面。"
+            tab_look: "外觀花色"
+            tab_actions: "動作預覽"
+            tab_settings: "音效與語言"
+            coat_section: "選擇貓咪"
+            random_coat: "隨機換一隻"
+            size_section: "貓咪體型"
+            volume_section: "音效音量"
+            pace_section: "跟隨速度"
+            paces: ["慵懶", "悠閒", "自然", "快速", "緊貼"]
+            yarn_label: "拖動滑鼠時顯示毛線球"
+            blood_label: "打字時召喚血之鍵盤"
+            language_section: "介面語言"
+            panel_open: "打開面板"
+            panel_hide: "隱藏面板"
+            pause: "暫停跟隨"
+            resume: "繼續跟隨"
+            quit: "退出 BloodPaw"
+            mute: "靜音"
+            timeout: "啟動逾時"
+            running_note: "正在桌面陪伴中"
+            paused_note: "已暫停桌面跟隨"
+            coats: ["血貓", "布偶貓", "英國短毛貓"]
+            sizes: ["小號", "中號", "大號"]
+            studio_actions: ["洗臉", "踩奶", "依序三連拍", "喵一聲", "左爪拍擊", "右爪拍擊", "雙爪拍擊", "團身翻滾", "趴下撒嬌", "轉暈跌倒", "睡覺打盹", "伸懶腰醒來"]
+            quick_chips: ["洗臉", "踩奶", "三連拍"]
+        }
+    }
+    if n == 2 {
+        // English (en)
+        return Words {
+            tray_text: "BloodPaw · Alt+P or click studio, double-click quit"
+            studio_title: "BloodPaw Studio"
+            stage_title: "Live Stage"
+            hotkey_hint: "Press Alt+P anytime to toggle this window. Closing hides it while your kitten stays active."
+            tab_look: "Appearance"
+            tab_actions: "Actions"
+            tab_settings: "Audio & Lang"
+            coat_section: "Choose Your Cat"
+            random_coat: "Surprise Me"
+            size_section: "Kitten Size"
+            volume_section: "Sound Volume"
+            pace_section: "Follow Speed"
+            paces: ["Lazy", "Calm", "Natural", "Fast", "Instant"]
+            yarn_label: "Yarn ball when dragging"
+            blood_label: "Blood keyboard when typing"
+            language_section: "Interface Language"
+            panel_open: "Open BloodPaw"
+            panel_hide: "Hide panel"
+            pause: "Pause"
+            resume: "Resume"
+            quit: "Quit BloodPaw"
+            mute: "Mute"
+            timeout: "Startup timed out"
+            running_note: "Active on desktop"
+            paused_note: "Paused on desktop"
+            coats: ["Blood Cat", "Ragdoll", "British Shorthair"]
+            sizes: ["Small", "Medium", "Large"]
+            studio_actions: ["Wash Face", "Knead", "All 3 Swats", "Meow", "Left Swat", "Right Swat", "Both Swat", "Roll Over", "Belly Flop", "Dizzy Fall", "Take a Nap", "Stretch Wake"]
+            quick_chips: ["Wash", "Knead", "3 Swats"]
+        }
+    }
+    if n == 3 {
+        // Japanese (ja)
+        return Words {
+            tray_text: "BloodPaw · Alt+P/クリックで設定、ダブルクリック終了"
+            studio_title: "BloodPaw Studio"
+            stage_title: "ライブステージ"
+            hotkey_hint: "Alt+P でいつでも開閉できます。閉じても子猫はデスクトップに残ります。"
+            tab_look: "毛色とサイズ"
+            tab_actions: "アクション"
+            tab_settings: "音量と言語"
+            coat_section: "ねこを選ぶ"
+            random_coat: "ランダム"
+            size_section: "サイズ"
+            volume_section: "効果音の音量"
+            pace_section: "追いかける速さ"
+            paces: ["のんびり", "ゆったり", "自然", "速い", "ぴったり"]
+            yarn_label: "ドラッグ時に毛糸玉を表示"
+            blood_label: "入力中に血のキーボード"
+            language_section: "表示言語"
+            panel_open: "設定を開く"
+            panel_hide: "設定を隠す"
+            pause: "一時停止"
+            resume: "再開"
+            quit: "終了する"
+            mute: "ミュート"
+            timeout: "起動がタイムアウトしました"
+            running_note: "デスクトップで稼働中"
+            paused_note: "一時停止中"
+            coats: ["血のねこ", "ラグドール", "ブリティッシュ"]
+            sizes: ["小", "中", "大"]
+            studio_actions: ["顔洗い", "ふみふみ", "3種パンチ", "にゃー", "左パンチ", "右パンチ", "両手パンチ", "ごろりん", "なでなで", "めまい転び", "おやすみ", "のび〜起床"]
+            quick_chips: ["顔洗い", "ふみ", "3連打"]
+        }
+    }
+    // Korean (ko)
+    Words {
+        tray_text: "BloodPaw · Alt+P 또는 클릭 패널, 더블클릭 종료"
+        studio_title: "BloodPaw Studio"
+        stage_title: "실시간 무대"
+        hotkey_hint: "Alt+P 로 언제든 패널을 열 수 있습니다. 창을 닫아도 고양이는 계속 함께합니다."
+        tab_look: "외형 · 털색"
+        tab_actions: "동작 미리보기"
+        tab_settings: "소리 · 언어"
+        coat_section: "고양이 선택"
+        random_coat: "랜덤 뽑기"
+        size_section: "고양이 크기"
+        volume_section: "효과음 음량"
+        pace_section: "따라오는 속도"
+        paces: ["느긋", "차분", "자연", "빠름", "즉시"]
+        yarn_label: "드래그 시 실타래 표시"
+        blood_label: "타이핑할 때 피의 키보드"
+        language_section: "인터페이스 언어"
+        panel_open: "패널 열기"
+        panel_hide: "패널 숨기기"
+        pause: "일시정지"
+        resume: "다시 시작"
+        quit: "BloodPaw 종료"
+        mute: "음소거"
+        timeout: "시작 시간 초과"
+        running_note: "바탕화면에서 활동 중"
+        paused_note: "일시정지됨"
+        coats: ["피의 고양이", "랙돌", "브리티시 쇼트헤어"]
+        sizes: ["작게", "보통", "크게"]
+        studio_actions: ["세수하기", "꾹꾹이", "3연타 시연", "야옹", "왼발 펀치", "오른발 펀치", "양발 펀치", "구르기", "쓰다듬기", "어질 꽈당", "낮잠 자기", "기지개 기상"]
+        quick_chips: ["세수", "꾹꾹이", "3연타"]
+    }
+}
+
+/// What Windows itself speaks. `id` is its number for that.
+priv fn language_of(id: u32) -> u64 {
+    let main = id & 0x3FFu32
+    if main == 4u32 { return if id == 0x404u32 || id == 0xC04u32 || id == 0x1404u32 || id == 0x7C04u32 { 1 } else { 0 } }
+    if main == 0x11u32 { 3 } else if main == 0x12u32 { 4 } else { 2 }
+}

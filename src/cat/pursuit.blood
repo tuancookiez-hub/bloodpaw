@@ -1,0 +1,175 @@
+/// Running after the pointer, on the ground, in the cat's own units. A step away from the viewer looks shorter than one to the side, so
+/// decisions go by what is seen, and the feet by what is really walked.
+namespace paw
+
+/// How far the cat stands from the pointer.
+priv const REACH: f64 = 41.8
+priv const TRACK: u64 = 24
+
+pub struct Pursuit {
+    center: V, cursor: V, velocity: V, travel: V
+    yaw: f64, turn_rate: f64, speed: f64, seen: f64, curb: f64, pivoting: bool
+    target: f64, goal: f64, turn_speed: f64, reverse: f64, swerve: f64, spin: f64
+    before: V, lag: V, drag: V, inertia: V, spring: f64, torque: f64, backing: bool
+    // For a pace of its own (stroll.blood): forward speed, whether it is on its way, and for how long it has only watched.
+    pace: u64, gait: f64, going: bool, notice: f64
+    // Come to a stand and turn to the viewer, to type or to be rubbed.
+    halt: bool, face: f64
+    recent: Vec<V>, times: Vec<f64>, count: u64, index: u64
+}
+priv fn ahead(angle: f64) -> V { v(std.f64.sin(angle), 0.0, std.f64.cos(angle)) }
+priv fn beside(angle: f64) -> V { v(std.f64.cos(angle), 0.0, -std.f64.sin(angle)) }
+/// How long a step on the ground looks.
+priv fn seen_length(a: V) -> f64 { std.f64.sqrt(a.x * a.x + a.z * a.z * BELOW * BELOW) }
+
+pub fn Pursuit.new(at: V) -> Pursuit {
+    let yaw = -PI / 4.0
+    Pursuit {
+        center: at.sub(ahead(yaw).times(REACH)), cursor: at, velocity: V0, travel: V0, yaw, turn_rate: 0.0, speed: 0.0, seen: 0.0, curb: 0.0, pivoting: false
+        target: yaw, goal: 0.0, turn_speed: 0.0, reverse: 0.0, swerve: 0.0, spin: 0.0, before: at, lag: V0, drag: V0, inertia: V0, spring: 0.0, torque: 0.0, backing: false
+        pace: TIED, gait: 0.0, going: false, notice: 0.0, halt: false, face: TYPE_YAW
+        recent: Vec.filled<V>(TRACK, V0), times: Vec.filled<f64>(TRACK, 0.0), count: 0, index: 0
+    }
+}
+pub fn Pursuit.pivot(mut c: Pursuit, to: f64, rate: f64) { c.pivoting = true; c.goal = to; c.turn_speed = rate }
+/// Where to look while resting: towards the viewer, and not off the screen.
+pub fn Pursuit.rest_direction(c: Pursuit, right: f64, bottom: f64) -> f64 {
+    let (best, score) = (c.yaw, 1.0e300f64)
+    for i in -20i64..=21i64 {
+        let a = if i > 20i64 { c.yaw } else { PI * i.to_f64() * 0.05 }
+        let goal = c.cursor.sub(ahead(a).times(REACH))
+        let margin = least(goal.x, right - goal.x)
+        let vertical = least(goal.z * BELOW - 62.0, (bottom - goal.z) * BELOW)
+        let cost = size_of(short_way(a - c.yaw)) + 3.0 * size_of(a - bound(a, -1.10, -0.75)) + 0.06 * most(0.0, 20.0 - margin) + (if vertical < 0.0 { 50.0 } else { 0.0 })
+        if i > 20i64 && a > -1.35 && a < -0.5 && margin >= 20.0 && vertical >= 0.0 { return a }
+        if i <= 20i64 && cost < score { score = cost; best = a }
+    }
+    best
+}
+/// Remembers where the pointer was, and works out its speed over the last twentieth of a second.
+pub fn Pursuit.observe(mut c: Pursuit, pointer: V, time: f64) {
+    if c.count == 0 || pointer.sub(c.cursor).squared() > 0.0001 {
+        c.index = (c.index + 1) % TRACK
+        c.times[c.index] = time
+        c.recent[c.index] = pointer
+        if c.count < TRACK { c.count = c.count + 1 }
+    }
+    c.cursor = pointer
+    c.velocity = V0
+    if c.count > 1 {
+        let a = c.index
+        let start = time - 0.05
+        let n: u64 = 1
+        while n < c.count && c.times[a] > start { a = (a + TRACK - 1) % TRACK; n = n + 1 }
+        let anchor = c.recent[a]
+        if c.times[a] < start && a != c.index {
+            let b = (a + 1) % TRACK
+            let period = c.times[b] - c.times[a]
+            anchor = if period > 0.12 { c.recent[b] } else { anchor.mix(c.recent[b], (start - c.times[a]) / most(0.001, period)) }
+        }
+        c.velocity = c.cursor.sub(anchor).times(20.0)
+    }
+    c.seen = seen_length(c.velocity)
+}
+
+pub fn Pursuit.follow(mut c: Pursuit, goal: V, lead: V, dt: f64, freeze: bool, brake: bool, fast: bool) {
+    let origin = c.center
+    if freeze { c.turn_rate = c.turn_rate * std.f64.exp(-dt * 20.0); c.gait = 0.0 } else {
+        let steps = most(1.0, std.f64.ceil(dt / 0.006))
+        let h = dt / steps
+        for n in 1..=steps.to_u64() {
+            let point = c.before.mix(goal, n.to_f64() / steps)
+            if c.pace == TIED && !c.halt { c.follow_step(point, lead, h, brake, fast) } else { c.stroll_step(point, h) }
+        }
+    }
+    if c.pivoting && size_of(short_way(c.yaw - c.goal)) < 0.03 { c.pivoting = false; c.target = c.yaw }
+    c.before = goal
+    c.travel = c.center.sub(origin).times(1.0 / most(0.001, dt))
+    let normal = ahead(c.yaw)
+    let (along, sideways) = (c.travel.dot(normal), 0.45 * c.travel.dot(beside(c.yaw)))
+    c.speed = lerp(c.speed, std.f64.sqrt(along * along + sideways * sideways), follow(1.0 / 0.045, dt))
+    c.curb = c.speed * std.f64.sqrt(normal.x * normal.x + 0.72 * 0.72 * normal.z * normal.z)
+    if c.pace != TIED { c.curb = c.speed }
+}
+fn Pursuit.follow_step(mut c: Pursuit, point: V, lead: V, h: f64, brake: bool, fast: bool) {
+    let ray = point.sub(c.center)
+    let distance = ray.length()
+    let pace = seen_length(lead)
+    if c.reverse > 7.0 && pace > 110.0 && !brake && !c.pivoting { c.backing = true }
+    if pace < 70.0 || brake || ray.dot(lead) > 0.3 * REACH * lead.length() { c.backing = false }
+    let early = lead.times(0.045 + 0.070 * fade(pace, 150.0, 420.0))
+    if early.squared() > REACH * REACH * 2.56 { early = early.unit(VZ).times(1.6 * REACH) }
+    let aim = ray.add(early)
+    if c.pivoting { c.target = c.target + bound(short_way(c.goal - c.target), -c.turn_speed * h, c.turn_speed * h) }
+    else if c.backing { c.target = std.f64.atan2(lead.x, lead.z) }
+    else if !brake && aim.length() > REACH * (0.45 - 0.25 * fade(pace, 150.0, 420.0)) { c.target = std.f64.atan2(aim.x, aim.z) }
+
+    // In a half turn it stays with the side it once chose.
+    let angle = short_way(c.target - c.yaw)
+    if size_of(angle) > 2.6 && c.spin == 0.0 { c.spin = if std.f64.sin(c.yaw) > 0.0 { -1.0 } else { 1.0 } }
+    if size_of(angle) > 2.4 && c.spin != 0.0 && sign_of(angle) != c.spin { angle = angle + TAU * c.spin }
+    else { c.spin = if size_of(angle) > 0.6 { sign_of(angle) } else { 0.0 } }
+    c.turn_rate = bound(c.turn_rate + h * (441.0 * angle - 42.0 * c.turn_rate), -17.0, 17.0)
+    c.yaw = short_way(c.yaw + h * c.turn_rate)
+    let front = ahead(c.yaw)
+    if c.pivoting {
+        let step = ray.sub(front.times(REACH))
+        c.center = c.center.add(step.times(least(1.0, 700.0 * h / most(0.0001, step.length()))))
+        return
+    }
+    if distance > REACH {
+        let outside = distance - REACH
+        let leash = if fast { most(0.0, outside - h * (outside / 0.055 + 40.0)) } else { least(34.0, outside * std.f64.exp(-h / 0.026)) }
+        c.center = c.center.add(ray.times((outside - leash) / distance))
+        ray = point.sub(c.center)
+        distance = ray.length()
+    }
+    // When the pointer comes back over its shoulder the cat steps aside and turns. Pushing the whole body backwards looks like skating.
+    let alignment = if distance < 0.45 * REACH { 1.0 } else { fade(ray.dot(front) / most(0.001, distance), -0.1, 0.7) }
+    let error = ray.sub(front.times(REACH))
+    let along = lead.dot(front)
+    let walk_back = fade(pace, 4.0, 13.0) * fade(pace, 125.0, 95.0)
+    if error.squared() > 0.000001 {
+        let rest = 200.0 * alignment * (1.0 - 0.92 * fade(pace, 260.0, 700.0)) * (if distance < REACH + 0.5 { 1.0 } else { 0.4 }) * (if c.backing { 0.15 } else { 1.0 })
+        let most_now = rest * h / most(0.0001, seen_length(error))
+        let weight = 1.0 - 0.85 * walk_back * fade(-along, 4.0, 25.0)
+        c.center = c.center.add(error.times(weight * least(follow(1.0 / 0.06, h), most_now)))
+    }
+    if along < -4.0 {
+        c.reverse = least(60.0, c.reverse - along * h * seen_length(front))
+        let right = beside(c.yaw)
+        let side = lead.dot(right)
+        if c.reverse < 10.0 && size_of(side) > 0.3 * lead.length() { c.swerve = sign_of(side) }
+        else if c.swerve == 0.0 { c.swerve = if front.x > 0.0 { 1.0 } else { -1.0 } }
+        c.center = c.center.add(right.times(c.swerve * h * least(430.0, -5.5 * along * walk_back)))
+    } else {
+        c.reverse = most(0.0, c.reverse - h * (40.0 + most(0.0, along)))
+        if c.reverse == 0.0 { c.swerve = 0.0 }
+    }
+}
+
+/// What follows from speeding up and turning: the body leans, and the tail comes a little later than the shoulders.
+pub fn Pursuit.sway(mut c: Pursuit, mut p: Posture, dt: f64, influence: f64) {
+    let n = most(2.0, std.f64.ceil(dt / 0.010))
+    let h = dt / n
+    for _ in 0..n.to_u64() {
+        c.lag = c.lag.mix(c.travel, follow(1.0 / 0.03, h))
+        c.inertia = c.inertia.add(c.lag.sub(c.drag).times(300.0).sub(c.inertia.times(17.0)).times(h))
+        c.drag = c.drag.add(c.inertia.times(h))
+        c.torque = c.torque + ((c.turn_rate * 0.075 - c.spring) * 210.0 - c.torque * 18.0) * h
+        c.spring = c.spring + c.torque * h
+    }
+    let recoil = c.drag.sub(c.lag)
+    let lean = bound(recoil.dot(ahead(c.yaw)) * 0.02, -6.0, 6.0) * influence
+    let bank = bound(recoil.dot(beside(c.yaw)) * 0.016, -4.0, 4.0) * influence
+    p.hips = p.hips.add(v(0.3 * bank, 0.0, 0.4 * lean))
+    p.chest = p.chest.add(v(0.6 * bank, -0.15 * size_of(lean), 0.8 * lean))
+    p.head = p.head.add(v(1.1 * bank, -0.3 * size_of(lean), 1.35 * lean))
+    p.look = p.look.add(v(0.0, 0.022 * lean, -0.02 * bank))
+    p.ear_l = p.ear_l + 0.02 * most(0.0, -lean)
+    p.ear_r = p.ear_r + 0.02 * most(0.0, -lean)
+    let w = bound(c.spring, -0.75, 0.75) * influence
+    p.tail_side = p.tail_side - 0.6 * w
+    p.hook = p.hook - 1.5 * w
+    p.bend = p.bend + bound(0.05 * lean, -0.3, 0.3)
+}

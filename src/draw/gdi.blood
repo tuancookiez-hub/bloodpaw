@@ -1,0 +1,271 @@
+/// Windows' own 2D drawing (GDI+), and reading and writing memory that Windows shares.
+namespace paw
+
+pub shareable extern service Gdi {
+    priv fn startup(token: u64, how: u64, out: u64) -> i32 = "GdiplusStartup";
+    priv fn bitmap(w: i32, h: i32, row: i32, kind: i32, pixels: u64, out: u64) -> i32 = "GdipCreateBitmapFromScan0";
+    priv fn bitmap_dpi(b: u64, x: f32, y: f32) -> i32 = "GdipBitmapSetResolution";
+    priv fn bitmap_free(b: u64) -> i32 = "GdipDisposeImage";
+    priv fn save_image(b: u64, name: u64, kind: u64, how: u64) -> i32 = "GdipSaveImageToFile";
+    priv fn from_image(b: u64, out: u64) -> i32 = "GdipGetImageGraphicsContext";
+    priv fn from_dc(dc: u64, out: u64) -> i32 = "GdipCreateFromHDC";
+    priv fn graphics_free(g: u64) -> i32 = "GdipDeleteGraphics";
+    priv fn clear(g: u64, c: u32) -> i32 = "GdipGraphicsClear";
+    priv fn move_by(g: u64, x: f32, y: f32, order: i32) -> i32 = "GdipTranslateWorldTransform";
+    priv fn scale_by(g: u64, x: f32, y: f32, order: i32) -> i32 = "GdipScaleWorldTransform";
+    priv fn turn_by(g: u64, angle: f32, order: i32) -> i32 = "GdipRotateWorldTransform";
+    priv fn smoothing(g: u64, how: i32) -> i32 = "GdipSetSmoothingMode";
+    priv fn interpolation(g: u64, how: i32) -> i32 = "GdipSetInterpolationMode";
+    priv fn offset_mode(g: u64, how: i32) -> i32 = "GdipSetPixelOffsetMode";
+    priv fn text_mode(g: u64, how: i32) -> i32 = "GdipSetTextRenderingHint";
+    priv fn save(g: u64, out: u64) -> i32 = "GdipSaveGraphics";
+    priv fn restore(g: u64, state: u32) -> i32 = "GdipRestoreGraphics";
+    priv fn clip_path(g: u64, p: u64, how: i32) -> i32 = "GdipSetClipPath";
+    priv fn clip_rect(g: u64, x: f32, y: f32, w: f32, h: f32, how: i32) -> i32 = "GdipSetClipRect";
+    priv fn brush(c: u32, out: u64) -> i32 = "GdipCreateSolidFill";
+    priv fn brush_free(b: u64) -> i32 = "GdipDeleteBrush";
+    priv fn pen(c: u32, w: f32, unit: i32, out: u64) -> i32 = "GdipCreatePen1";
+    priv fn pen_start(p: u64, cap: i32) -> i32 = "GdipSetPenStartCap";
+    priv fn pen_end(p: u64, cap: i32) -> i32 = "GdipSetPenEndCap";
+    priv fn pen_join(p: u64, how: i32) -> i32 = "GdipSetPenLineJoin";
+    priv fn pen_free(p: u64) -> i32 = "GdipDeletePen";
+    priv fn fill_ellipse(g: u64, b: u64, x: f32, y: f32, w: f32, h: f32) -> i32 = "GdipFillEllipse";
+    priv fn draw_ellipse(g: u64, p: u64, x: f32, y: f32, w: f32, h: f32) -> i32 = "GdipDrawEllipse";
+    priv fn fill_rect(g: u64, b: u64, x: f32, y: f32, w: f32, h: f32) -> i32 = "GdipFillRectangle";
+    priv fn draw_rect(g: u64, p: u64, x: f32, y: f32, w: f32, h: f32) -> i32 = "GdipDrawRectangle";
+    priv fn draw_line(g: u64, p: u64, x: f32, y: f32, x1: f32, y1: f32) -> i32 = "GdipDrawLine";
+    priv fn draw_arc(g: u64, p: u64, x: f32, y: f32, w: f32, h: f32, from: f32, sweep: f32) -> i32 = "GdipDrawArc";
+    priv fn draw_bezier(g: u64, p: u64, x: f32, y: f32, x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32) -> i32 = "GdipDrawBezier";
+    priv fn fill_polygon(g: u64, b: u64, @ptr points: [f32], n: i32, how: i32) -> i32 = "GdipFillPolygon";
+    priv fn draw_polygon(g: u64, p: u64, @ptr points: [f32], n: i32) -> i32 = "GdipDrawPolygon";
+    priv fn path(how: i32, out: u64) -> i32 = "GdipCreatePath";
+    priv fn path_arc(p: u64, x: f32, y: f32, w: f32, h: f32, from: f32, sweep: f32) -> i32 = "GdipAddPathArc";
+    priv fn path_bezier(p: u64, x: f32, y: f32, x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32) -> i32 = "GdipAddPathBezier";
+    priv fn path_ellipse(p: u64, x: f32, y: f32, w: f32, h: f32) -> i32 = "GdipAddPathEllipse";
+    priv fn path_close(p: u64) -> i32 = "GdipClosePathFigure";
+    priv fn path_free(p: u64) -> i32 = "GdipDeletePath";
+    priv fn fill_path(g: u64, b: u64, p: u64) -> i32 = "GdipFillPath";
+    priv fn draw_path(g: u64, pen: u64, p: u64) -> i32 = "GdipDrawPath";
+    priv fn image(g: u64, b: u64, x: f32, y: f32, w: f32, h: f32, sx: f32, sy: f32, sw: f32, sh: f32, unit: i32, how: u64, call: u64, data: u64) -> i32 = "GdipDrawImageRectRect";
+    priv fn family(name: u64, among: u64, out: u64) -> i32 = "GdipCreateFontFamilyFromName";
+    priv fn font(family: u64, size: f32, style: i32, unit: i32, out: u64) -> i32 = "GdipCreateFont";
+    priv fn font_free(f: u64) -> i32 = "GdipDeleteFont";
+    priv fn format(flags: i32, language: u32, out: u64) -> i32 = "GdipCreateStringFormat";
+    priv fn format_across(f: u64, how: i32) -> i32 = "GdipSetStringFormatAlign";
+    priv fn format_down(f: u64, how: i32) -> i32 = "GdipSetStringFormatLineAlign";
+    priv fn format_trim(f: u64, how: i32) -> i32 = "GdipSetStringFormatTrimming";
+    priv fn format_free(f: u64) -> i32 = "GdipDeleteStringFormat";
+    priv fn write(g: u64, text: u64, n: i32, font: u64, at: u64, format: u64, brush: u64) -> i32 = "GdipDrawString";
+    priv fn measure(g: u64, text: u64, n: i32, font: u64, room: u64, format: u64, out: u64, fitted: u64, lines: u64) -> i32 = "GdipMeasureString";
+}
+
+priv fn put(at: u64, n: u32) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u32>(at).write(n) }
+priv fn put_i(at: u64, n: i32) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<i32>(at).write(n) }
+priv fn put_f(at: u64, n: f64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<f32>(at).write(n.to_f32()) }
+priv fn put_long(at: u64, n: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at).write(n) }
+priv fn put_short(at: u64, n: u16) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u16>(at).write(n) }
+priv fn get(at: u64) -> u32 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u32>(at).read() }
+priv fn get_i(at: u64) -> i32 needs { std.Unsafe } { std.ffi.Ptr.from_raw<i32>(at).read() }
+priv fn get_f(at: u64) -> f64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<f32>(at).read().to_f64() }
+priv fn get_long(at: u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(at).read() }
+priv fn get_short(at: u64) -> u16 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u16>(at).read() }
+priv fn wipe(at: u64, n: u64) needs { std.Unsafe } { for i in 0..n / 8 { put_long(at + i * 8, 0) } }
+/// Text the way Windows wants it, with a 0 behind it. Returns how many units it has.
+priv fn put_text(at: u64, room: u64, s: str) -> u64 needs { std.Unsafe } {
+    let (i, n) = (0u64, 0u64)
+    while i < s.len() && n + 3 < room {
+        let d = std.text.decode_char(s, i)
+        i = i + d.len
+        let c: u32 = d.c
+        if c < 0x10000u32 { put_short(at + n * 2, c.to_u16()); n = n + 1 }
+        else {
+            put_short(at + n * 2, (0xD800u32 + ((c - 0x10000u32) >> 10u32)).to_u16())
+            put_short(at + n * 2 + 2, (0xDC00u32 + ((c - 0x10000u32) & 0x3FFu32)).to_u16())
+            n = n + 2
+        }
+    }
+    put_short(at + n * 2, 0u16)
+    n
+}
+
+/// Text from Windows, up to its 0.
+priv fn get_text(at: u64, room: u64) -> str needs { std.Unsafe } {
+    let s = ""
+    let i: u64 = 0
+    while i < room {
+        let c = get_short(at + i * 2).to_u32()
+        i = i + 1
+        if c == 0u32 { break }
+        if c >= 0xD800u32 && c < 0xDC00u32 && i < room { c = 0x10000u32 + ((c - 0xD800u32) << 10u32) + (get_short(at + i * 2).to_u32() & 0x3FFu32); i = i + 1 }
+        s.push_scalar(c)
+    }
+    s
+}
+
+/// `alpha` from 0 to 255 in front of a colour such as 0xff9d49.
+priv fn ink(alpha: f64, rgb: u32) -> u32 { (bound(alpha, 0.0, 255.0).to_u32() << 24u32) | (rgb & 0xFFFFFFu32) }
+priv fn near(x: f64) -> f64 { std.f64.round_ties_even(x) }
+
+@derive(Copy)
+pub struct Box { x: f64, y: f64, w: f64, h: f64 }
+priv fn rect(x: f64, y: f64, w: f64, h: f64) -> Box { Box { x, y, w, h } }
+pub fn Box.right(b: Box) -> f64 { b.x + b.w }
+pub fn Box.bottom(b: Box) -> f64 { b.y + b.h }
+pub fn Box.has(b: Box, x: f64, y: f64) -> bool { x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h }
+
+/// What the pictures need everywhere: some memory to share, and the fonts.
+@derive(Copy)
+pub struct Kit { m: u64, arial: u64, ui: u64, segoe: u64 }
+/// Something to draw on.
+@derive(Copy)
+pub struct Page { g: u64, kit: Kit }
+
+pub fn Kit.open(m: u64) -> Kit needs { Gdi, std.Unsafe } {
+    wipe(m, 24)
+    put(m, 1u32)
+    let _ = Gdi.startup(m + 64, m, 0)
+    let segoe = family(m, "Segoe UI", 0)
+    Kit { m, arial: family(m, "Arial", segoe), ui: family(m, "Microsoft YaHei UI", segoe), segoe }
+}
+priv fn family(m: u64, name: str, other: u64) -> u64 needs { Gdi, std.Unsafe } {
+    let _ = put_text(m, 60, name)
+    put_long(m + 256, 0)
+    if Gdi.family(m, 0, m + 256) == 0i32 { get_long(m + 256) } else { other }
+}
+/// Premultiplied pixels somewhere in memory, as a picture.
+pub fn Kit.picture(k: Kit, w: u64, h: u64, pixels: u64) -> u64 needs { Gdi, std.Unsafe } {
+    put_long(k.m, 0)
+    let _ = Gdi.bitmap(w.to_i32(), h.to_i32(), (w * 4).to_i32(), 0xE200Bi32, pixels, k.m)
+    get_long(k.m)
+}
+pub fn Kit.save_png(k: Kit, picture: u64, name: str) -> bool needs { Gdi, std.Unsafe } {
+    put_long(k.m, 0x11d31a04557cf406u64)
+    put_long(k.m + 8, 0x2ef31ef80000739au64)
+    let _ = put_text(k.m + 1024, 500, name)
+    Gdi.save_image(picture, k.m + 1024, k.m, 0) == 0i32
+}
+pub fn Kit.page(k: Kit, picture: u64) -> Page needs { Gdi, std.Unsafe } { put_long(k.m, 0); let _ = Gdi.from_image(picture, k.m); Page { g: get_long(k.m), kit: k } }
+pub fn Kit.page_on(k: Kit, dc: u64) -> Page needs { Gdi, std.Unsafe } { put_long(k.m, 0); let _ = Gdi.from_dc(dc, k.m); Page { g: get_long(k.m), kit: k } }
+
+pub fn Page.close(p: Page) needs { Gdi } { let _ = Gdi.graphics_free(p.g) }
+pub fn Page.move_by(p: Page, x: f64, y: f64) needs { Gdi } { let _ = Gdi.move_by(p.g, x.to_f32(), y.to_f32(), 0i32) }
+pub fn Page.scale_by(p: Page, s: f64) needs { Gdi } { let _ = Gdi.scale_by(p.g, s.to_f32(), s.to_f32(), 0i32) }
+/// To go back to later.
+pub fn Page.keep(p: Page) -> u32 needs { Gdi, std.Unsafe } { let _ = Gdi.save(p.g, p.kit.m); get(p.kit.m) }
+pub fn Page.back(p: Page, state: u32) needs { Gdi } { let _ = Gdi.restore(p.g, state) }
+
+fn Page.brush(p: Page, c: u32) -> u64 needs { Gdi, std.Unsafe } { put_long(p.kit.m, 0); let _ = Gdi.brush(c, p.kit.m); get_long(p.kit.m) }
+/// `soft` rounds nothing with 0, where it starts with 1, and both ends with 2.
+fn Page.pen(p: Page, c: u32, w: f64, soft: i32) -> u64 needs { Gdi, std.Unsafe } {
+    put_long(p.kit.m, 0)
+    let _ = Gdi.pen(c, w.to_f32(), 0i32, p.kit.m)
+    let pen = get_long(p.kit.m)
+    if soft > 0i32 { let _ = Gdi.pen_start(pen, 2i32) }
+    if soft > 1i32 { let _ = Gdi.pen_end(pen, 2i32) }
+    pen
+}
+pub fn Page.dot(p: Page, c: u32, x: f64, y: f64, w: f64, h: f64) needs { Gdi, std.Unsafe } {
+    let b = p.brush(c)
+    let _ = Gdi.fill_ellipse(p.g, b, x.to_f32(), y.to_f32(), w.to_f32(), h.to_f32())
+    let _ = Gdi.brush_free(b)
+}
+pub fn Page.ring(p: Page, c: u32, width: f64, x: f64, y: f64, w: f64, h: f64) needs { Gdi, std.Unsafe } {
+    let pen = p.pen(c, width, 0i32)
+    let _ = Gdi.draw_ellipse(p.g, pen, x.to_f32(), y.to_f32(), w.to_f32(), h.to_f32())
+    let _ = Gdi.pen_free(pen)
+}
+pub fn Page.block(p: Page, c: u32, x: f64, y: f64, w: f64, h: f64) needs { Gdi, std.Unsafe } {
+    let b = p.brush(c)
+    let _ = Gdi.fill_rect(p.g, b, x.to_f32(), y.to_f32(), w.to_f32(), h.to_f32())
+    let _ = Gdi.brush_free(b)
+}
+pub fn Page.line(p: Page, c: u32, width: f64, soft: i32, x: f64, y: f64, x1: f64, y1: f64) needs { Gdi, std.Unsafe } {
+    let pen = p.pen(c, width, soft)
+    let _ = Gdi.draw_line(p.g, pen, x.to_f32(), y.to_f32(), x1.to_f32(), y1.to_f32())
+    let _ = Gdi.pen_free(pen)
+}
+pub fn Page.arc(p: Page, c: u32, width: f64, soft: i32, x: f64, y: f64, w: f64, h: f64, from: f64, sweep: f64) needs { Gdi, std.Unsafe } {
+    let pen = p.pen(c, width, soft)
+    let _ = Gdi.draw_arc(p.g, pen, x.to_f32(), y.to_f32(), w.to_f32(), h.to_f32(), from.to_f32(), sweep.to_f32())
+    let _ = Gdi.pen_free(pen)
+}
+pub fn Page.bezier(p: Page, c: u32, width: f64, soft: i32, a: [f64; 8]) needs { Gdi, std.Unsafe } {
+    let pen = p.pen(c, width, soft)
+    let _ = Gdi.draw_bezier(p.g, pen, a[0].to_f32(), a[1].to_f32(), a[2].to_f32(), a[3].to_f32(), a[4].to_f32(), a[5].to_f32(), a[6].to_f32(), a[7].to_f32())
+    let _ = Gdi.pen_free(pen)
+}
+/// Corners as x, y, x, y. A colour whose alpha is 0 draws nothing.
+pub fn Page.shape(p: Page, fill: u32, edge: u32, width: f64, round: bool, points: Vec<f32>) needs { Gdi, std.Unsafe } {
+    let n = (points.len() / 2).to_i32()
+    if fill >> 24u32 != 0u32 { let b = p.brush(fill); let _ = Gdi.fill_polygon(p.g, b, points.view_of(), n, 0i32); let _ = Gdi.brush_free(b) }
+    if edge >> 24u32 != 0u32 {
+        let pen = p.pen(edge, width, 0i32)
+        if round { let _ = Gdi.pen_join(pen, 2i32) }
+        let _ = Gdi.draw_polygon(p.g, pen, points.view_of(), n)
+        let _ = Gdi.pen_free(pen)
+    }
+}
+pub fn Page.path(p: Page) -> u64 needs { Gdi, std.Unsafe } { put_long(p.kit.m, 0); let _ = Gdi.path(0i32, p.kit.m); get_long(p.kit.m) }
+/// Fills and outlines a path, and throws it away.
+pub fn Page.paint_path(p: Page, path: u64, fill: u32, edge: u32, width: f64) needs { Gdi, std.Unsafe } {
+    if fill >> 24u32 != 0u32 { let b = p.brush(fill); let _ = Gdi.fill_path(p.g, b, path); let _ = Gdi.brush_free(b) }
+    if edge >> 24u32 != 0u32 && width > 0.0 { let pen = p.pen(edge, width, 0i32); let _ = Gdi.draw_path(p.g, pen, path); let _ = Gdi.pen_free(pen) }
+    let _ = Gdi.path_free(path)
+}
+pub fn Page.rounded(p: Page, b: Box, radius: f64) -> u64 needs { Gdi, std.Unsafe } {
+    let d = least(radius * 2.0, least(b.w, b.h))
+    let path = p.path()
+    let (l, t, r, u) = (b.x.to_f32(), b.y.to_f32(), (b.right() - d).to_f32(), (b.bottom() - d).to_f32())
+    let e = d.to_f32()
+    let _ = Gdi.path_arc(path, l, t, e, e, 180.0f32, 90.0f32)
+    let _ = Gdi.path_arc(path, r, t, e, e, 270.0f32, 90.0f32)
+    let _ = Gdi.path_arc(path, r, u, e, e, 0.0f32, 90.0f32)
+    let _ = Gdi.path_arc(path, l, u, e, e, 90.0f32, 90.0f32)
+    let _ = Gdi.path_close(path)
+    path
+}
+pub fn Page.card(p: Page, b: Box, radius: f64, fill: u32, edge: u32, width: f64) needs { Gdi, std.Unsafe } { let path = p.rounded(b, radius); p.paint_path(path, fill, edge, width) }
+
+fn Page.font(p: Page, family: u64, size: f64, bold: bool) -> u64 needs { Gdi, std.Unsafe } {
+    put_long(p.kit.m, 0)
+    let _ = Gdi.font(family, size.to_f32(), if bold { 1i32 } else { 0i32 }, 2i32, p.kit.m)
+    get_long(p.kit.m)
+}
+fn put_box(at: u64, b: Box) needs { std.Unsafe } { put_f(at, b.x); put_f(at + 4, b.y); put_f(at + 8, b.w); put_f(at + 12, b.h) }
+/// `across`: 0 begins at the left, 1 is in the middle, 2 ends at the right. Text in one line ends in dots when it is too long.
+pub fn Page.write(p: Page, family: u64, size: f64, bold: bool, c: u32, b: Box, across: i32, one_line: bool, text: str) needs { Gdi, std.Unsafe } {
+    let m = p.kit.m
+    let (font, brush) = (p.font(family, size, bold), p.brush(c))
+    put_long(m, 0)
+    let _ = Gdi.format(if one_line { 0x1000i32 } else { 0i32 }, 0u32, m)
+    let format = get_long(m)
+    let _ = Gdi.format_across(format, across)
+    let _ = Gdi.format_down(format, 1i32)
+    if one_line && across != 2i32 { let _ = Gdi.format_trim(format, 3i32) }
+    let n = put_text(m + 1024, 500, text)
+    put_box(m, b)
+    let _ = Gdi.write(p.g, m + 1024, n.to_i32(), font, m, format, brush)
+    let _ = Gdi.format_free(format)
+    let _ = Gdi.font_free(font)
+    let _ = Gdi.brush_free(brush)
+}
+/// From this corner on, as wide as it gets.
+pub fn Page.write_at(p: Page, family: u64, size: f64, c: u32, x: f64, y: f64, text: str) needs { Gdi, std.Unsafe } {
+    let m = p.kit.m
+    let (font, brush) = (p.font(family, size, true), p.brush(c))
+    let n = put_text(m + 1024, 500, text)
+    put_box(m, rect(x, y, 0.0, 0.0))
+    let _ = Gdi.write(p.g, m + 1024, n.to_i32(), font, m, 0, brush)
+    let _ = Gdi.font_free(font)
+    let _ = Gdi.brush_free(brush)
+}
+pub fn Page.width(p: Page, family: u64, size: f64, text: str) -> f64 needs { Gdi, std.Unsafe } {
+    let m = p.kit.m
+    let font = p.font(family, size, true)
+    let n = put_text(m + 1024, 500, text)
+    put_box(m, rect(0.0, 0.0, 0.0, 0.0))
+    put_box(m + 16, rect(0.0, 0.0, 0.0, 0.0))
+    let _ = Gdi.measure(p.g, m + 1024, n.to_i32(), font, m, 0, m + 16, 0, 0)
+    let _ = Gdi.font_free(font)
+    get_f(m + 24)
+}

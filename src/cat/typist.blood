@@ -1,0 +1,120 @@
+/// While someone types, the cat sits down, draws a keyboard out of blood and types along.
+/// It learns only which place on its small keyboard was hit. Nothing is kept: a place is forgotten as soon as the key is up again.
+namespace paw
+
+/// Three rows of ten, and the space bar.
+priv const KEYS: u64 = 31
+priv const SPACE: u64 = 30
+/// Which way it sits: almost towards the viewer.
+priv const TYPE_YAW: f64 = -0.3
+/// The keyboard hovers in front of the cat, leaning towards the viewer.
+priv const LEAN_UP: f64 = 0.3746
+priv const LEAN_ON: f64 = 0.9272
+
+@derive(Copy)
+priv struct Hand { u: f64, v: f64, to_u: f64, to_v: f64, age: f64 }
+@derive(Copy)
+priv struct Drop { x: f64, y: f64, vx: f64, vy: f64, r: f64 }
+/// `form` goes from 0, nothing, to 1, a whole keyboard.
+pub struct Typist { want: bool, count: u64, last: f64, form: f64, raise: f64, left: Hand, right: Hand, used_left: bool, struck: u32, down: Vec<f64>, drops: Vec<Drop>, time: f64, yaw: f64, seed: f64 }
+
+priv fn resting_hand(side: f64) -> Hand { Hand { u: 17.0 * side, v: 0.5, to_u: 17.0 * side, to_v: 0.5, age: 9.0 } }
+pub fn Typist.new() -> Typist {
+    Typist { want: false, count: 0, last: -9.0, form: 0.0, raise: 0.0, left: resting_hand(1.0), right: resting_hand(-1.0), used_left: false, struck: 0u32, down: Vec.filled<f64>(KEYS, 0.0), drops: [], time: 0.0, yaw: TYPE_YAW, seed: 0.0 }
+}
+/// Whether the cat has to stay for it.
+pub fn Typist.busy(t: Typist) -> bool { t.want || t.form > 0.3 }
+
+/// Where a key lies on the keyboard: across, and towards the viewer. It faces the cat: the space bar is on its side, and Q under its left paw.
+priv fn key_place(i: u64) -> (f64, f64) { if i >= SPACE { (0.0, -9.9) } else { ((4.5 - (i % 10).to_f64()) * 8.0, (1.5 - (i / 10).to_f64()) * 6.6) } }
+/// The same in the cat's own space.
+priv fn key_point(u: f64, v: f64) -> V { V { x: u, y: 11.0 - v * LEAN_UP, z: 32.5 + v * LEAN_ON } }
+/// And on the picture, for a cat that looks to `yaw`.
+priv fn key_seen(yaw: f64, u: f64, v: f64) -> (f64, f64) {
+    let p = key_point(u, v)
+    let at = beside(yaw).times(p.x).add(ahead(yaw).times(p.z))
+    (at.x, at.z * BELOW - p.y * ACROSS)
+}
+fn Typist.chance(mut t: Typist) -> f64 { t.seed = t.seed + 1.0; fraction(size_of(std.f64.sin(t.seed * 12.9898) * 43758.5453)) }
+
+/// New keys, as one bit for each place. Three in a short time are typing; one alone is not.
+fn Typist.hear(mut t: Typist, keys: u32, time: f64) {
+    t.struck = 0u32
+    if keys == 0u32 { return }
+    let n: u64 = 0
+    for i in 0..KEYS { if (keys >> i.to_u32()) & 1u32 != 0u32 { n = n + 1 } }
+    t.count = if time - t.last < 1.2 { t.count + n } else { n }
+    t.last = time
+    if t.count >= 3 { t.want = true }
+    if t.form < 0.85 { return }
+    // For the sound.
+    t.struck = keys
+    for i in 0..KEYS { if (keys >> i.to_u32()) & 1u32 != 0u32 { t.strike(i) } }
+}
+fn Typist.strike(mut t: Typist, i: u64) {
+    let (u, v) = key_place(i)
+    // The space bar belongs to the paw that did not type last.
+    let left = if i == SPACE { !t.used_left } else { u > 0.0 }
+    if i == SPACE { u = if left { 8.0 } else { -8.0 } }
+    t.used_left = left
+    if left { t.left.to_u = u; t.left.to_v = v; t.left.age = 0.0 } else { t.right.to_u = u; t.right.to_v = v; t.right.age = 0.0 }
+    t.down[i] = 1.5
+    let (x, y) = key_seen(t.yaw, u, v)
+    for _ in 0..5u64 {
+        if t.drops.len() >= 48 { break }
+        let (a, b, c) = (t.chance(), t.chance(), t.chance())
+        t.drops.push(Drop { x: x + (a - 0.5) * 4.0, y: y - 1.0, vx: (a - 0.5) * 95.0, vy: -40.0 - 48.0 * b, r: 0.6 + 1.1 * c * c })
+    }
+}
+fn Typist.stop(mut t: Typist) { t.want = false; t.count = 0 }
+fn Hand.go(mut h: Hand, side: f64, dt: f64) {
+    h.age = h.age + dt
+    let home = h.age > 0.4
+    let k = follow(if home { 7.0 } else { 60.0 }, dt)
+    h.u = lerp(h.u, if home { 17.0 * side } else { h.to_u }, k)
+    h.v = lerp(h.v, if home { 0.5 } else { h.to_v }, k)
+}
+/// How high over the key: down at once, there for a moment, and up again.
+fn Hand.height(h: Hand) -> f64 { if h.age < 0.045 { 5.0 * (1.0 - h.age / 0.045) } else if h.age < 0.1 { 0.0 } else { 5.0 * smooth((h.age - 0.1) / 0.13) } }
+
+/// `ready` once the cat sits and looks the right way.
+fn Typist.step(mut t: Typist, dt: f64, ready: bool, yaw: f64) {
+    t.time = t.time + dt
+    if t.form <= 0.0 { t.yaw = yaw }
+    if t.want { if ready || t.form > 0.0 { t.form = least(1.0, t.form + dt / 1.0) } } else { t.form = most(0.0, t.form - dt / 0.75) }
+    t.raise = lerp(t.raise, if t.want && ready && t.form < 0.6 { 1.0 } else { 0.0 }, follow(11.0, dt))
+    t.left.go(1.0, dt)
+    t.right.go(-1.0, dt)
+    for i in 0..KEYS { t.down[i] = most(0.0, t.down[i] - dt * 8.0) }
+    let kept: Vec<Drop> = []
+    for d in t.drops {
+        let e = Drop { x: d.x + d.vx * dt, y: d.y + d.vy * dt, vx: d.vx, vy: d.vy + 330.0 * dt, r: d.r }
+        if e.y < 33.0 { kept.push(e) }
+    }
+    t.drops = kept
+}
+
+/// Sitting behind it: first the paws go up and draw, then they come down on the keys.
+fn Typist.pose(t: Typist, age: f64) -> Posture {
+    let p = sit(age, false)
+    let on = fade(t.form, 0.55, 0.85)
+    let (hl, hr) = (t.left.height(), t.right.height())
+    let hit = on * (10.0 - hl - hr) / 10.0
+    let draw = std.f64.sin(t.time * 5.0)
+    p.chest = p.chest.add(v(0.0, -2.2 * on + 1.5 * t.raise - 0.5 * hit, 2.5 * on))
+    p.head = p.head.add(v(0.0, -3.5 * on + 2.0 * t.raise - 0.9 * hit, 3.0 * on))
+    p.look = v(0.2 + 0.004 * (t.left.u + t.right.u) * on, 0.17 * on - 0.06 * t.raise + 0.04 * hit, 0.05 * std.f64.sin(t.time * 2.2) * on)
+    p.gaze_y = 0.45 * on
+    let up = v(27.0, 37.0 + 2.5 * draw, 20.0)
+    let left = key_point(t.left.u, t.left.v).add(v(0.0, hl, 0.0))
+    let right = key_point(t.right.u, t.right.v).add(v(0.0, hr, 0.0))
+    p.fl = p.fl.mix(left, on).mix(up, t.raise)
+    p.fr = p.fr.mix(right, on).mix(v(-up.x, 37.0 - 2.5 * draw, up.z), t.raise)
+    p.curl_fl = 0.1 * hl / 5.0 * on
+    p.curl_fr = 0.1 * hr / 5.0 * on
+    p.spark = 0.8 * t.raise + 0.4 * on
+    p.smile = 0.5
+    p
+}
+/// Whether the paws are off the ground for it.
+fn Typist.reach(t: Typist) -> f64 { most(t.raise, fade(t.form, 0.55, 0.85)) }
