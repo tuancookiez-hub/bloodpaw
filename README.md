@@ -94,7 +94,7 @@ blood is worked out there. That is why it can turn to any side.
 
 <h2 id="build-it"><img src="docs/assets/build.webp" width="100%" alt="Build it"></h2>
 
-There is no download yet. You need Windows 11, Blood 0.0.23, LLVM 21 and the Visual Studio 2022 build tools.
+There is no download yet. You need Windows 11, Blood 0.0.24, LLVM 21 and the Visual Studio 2022 build tools.
 
 ```powershell
 git clone https://github.com/tuancookiez-hub/bloodpaw
