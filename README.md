@@ -10,6 +10,11 @@ stop. It never gets in the way: clicks go straight through it.
 
 It is a very good cat. Please keep reading. Everything is fine.
 
+**[Download BloodPaw.zip](https://github.com/tuancookiez-hub/bloodpaw/releases/latest/download/BloodPaw.zip)** (1 MB, Windows 11). Unpack it and start `BloodPaw.exe`. Nothing is installed. Start it a second time to let the cat go.
+
+**Windows may warn you** about an unknown publisher, because the program is not signed: *More info*, then *Run anyway*. The checksum of the file is on the
+[release page](https://github.com/tuancookiez-hub/bloodpaw/releases/latest).
+
 [What it does](#what-it-does) · [Meet the cats](#meet-the-cats) · [How to play](#how-to-play) · [It types with you](#it-types-with-you) · [Numbers](#numbers) · [How it is built](#how-it-is-built) · [Build it](#build-it) · [Not done yet](#not-done-yet) · [Credits](#credits)
 
 <h2 id="what-it-does"><img src="docs/assets/does.webp" width="100%" alt="What it does"></h2>
@@ -68,7 +73,7 @@ BloodPaw began as a rewrite of [PawCursor](https://github.com/miniongk/PawCursor
 |---|---|---|
 | Memory of its own | **15 MB** | 38 MB |
 | Processor, share of one core | 14% | 22% |
-| Size of the program | 1.3 MB | **0.8 MB** |
+| Size of the program | 1.4 MB | **0.8 MB** |
 | While you type | **stays, and types along** | hides when Windows hides the pointer |
 | Cats | 3 | **7** |
 | Toys for the pointer | yarn | **yarn, laser and more** |
@@ -94,25 +99,22 @@ blood is worked out there. That is why it can turn to any side.
 
 <h2 id="build-it"><img src="docs/assets/build.webp" width="100%" alt="Build it"></h2>
 
-There is no download yet. You need Windows 11, Blood 0.0.24, LLVM 21 and the Visual Studio 2022 build tools.
+To play you only need the [download](https://github.com/tuancookiez-hub/bloodpaw/releases/latest). To build it: Windows 11, Blood 0.0.24, LLVM 21 and the Visual Studio 2022 build tools.
 
 ```powershell
 git clone https://github.com/tuancookiez-hub/bloodpaw
 cd bloodpaw
 $env:BLOOD_BIN = "C:\path\to\blood\bin"
 $env:LLVM_HOME = "C:\path\to\llvm"
-powershell -ExecutionPolicy Bypass -File b.ps1 build --release -o paw-raw.exe
-mkdir dist
-.\paw-raw.exe --finish assets dist\BloodPaw.exe     # puts in the icon and the sounds
-.\dist\BloodPaw.exe
+powershell -ExecutionPolicy Bypass -File b.ps1 dist     # dist\BloodPaw, and the same as a zip
+.\dist\BloodPaw\BloodPaw.exe
 ```
 
-Start it a second time, or right-click the cat beside the clock, to let it go. `.\dist\BloodPaw.exe --test` plays 680 pictures and checks what the cat does.
+Start it a second time, or right-click the cat beside the clock, to let it go. `BloodPaw.exe --test` plays 680 pictures and checks what the cat does.
 Settings are in `%LOCALAPPDATA%\BloodPaw\settings.txt`.
 
 <h2 id="not-done-yet"><img src="docs/assets/not-yet.webp" width="100%" alt="Not done yet"></h2>
 
-- [ ] **A download.** For now you build it.
 - [ ] **Other PCs.** It has run on one, with Windows 11.
 - [ ] **Games and films in full screen:** it should hide there. That was never tried.
 - [ ] **macOS and Linux:** not planned.
