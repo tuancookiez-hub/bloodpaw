@@ -125,7 +125,7 @@ After **[PawCursor](https://github.com/miniongk/PawCursor) by miniongk** (MIT): 
 The three cats, their pace, the leap, the belly rub, the blood keyboard and the sounds are BloodPaw's own. The plain silhouette of
 [Cat Cursor](https://cat-cursor-xi.vercel.app) was an inspiration; nothing of it is in here.
 
-Not affiliated with either, nor with the Blood team. MIT License, see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Not affiliated with either, nor with the Blood team. Copyright (C) 2026 tuancookiez-hub. BloodPaw is free software under the GPL 3.0, see [LICENSE](LICENSE). What comes from others keeps its own licence: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 It only wants to play.
 
