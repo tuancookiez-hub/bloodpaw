@@ -99,7 +99,7 @@ blood is worked out there. That is why it can turn to any side.
 
 <h2 id="build-it"><img src="docs/assets/build.webp" width="100%" alt="Build it"></h2>
 
-To play you only need the [download](https://github.com/tuancookiez-hub/bloodpaw/releases/latest). To build it: Windows 11, Blood 0.0.24, LLVM 21 and the Visual Studio 2022 build tools.
+To play you only need the [download](https://github.com/tuancookiez-hub/bloodpaw/releases/latest). To build it: Windows 11, Blood 0.0.25, LLVM 21 and the Visual Studio 2022 build tools.
 
 ```powershell
 git clone https://github.com/tuancookiez-hub/bloodpaw
