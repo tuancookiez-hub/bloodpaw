@@ -125,9 +125,22 @@ After **[PawCursor](https://github.com/miniongk/PawCursor) by miniongk** (MIT): 
 The three cats, their pace, the leap, the belly rub, the blood keyboard and the sounds are BloodPaw's own. The plain silhouette of
 [Cat Cursor](https://cat-cursor-xi.vercel.app) was an inspiration; nothing of it is in here.
 
-Not affiliated with either, nor with the Blood team. Copyright (C) 2026 tuancookiez-hub. BloodPaw is free software under the GPL 3.0, see [LICENSE](LICENSE). What comes from others keeps its own licence: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Not affiliated with either, nor with the Blood team.
 
 It only wants to play.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how to build it and what to look out for. Found a security hole? Please tell it
+[in private](SECURITY.md).
+
+## Licence
+
+Copyright (C) 2026 [tuancookiez-hub](https://github.com/tuancookiez-hub). BloodPaw is open source under the [GPL 3.0](LICENSE): use it, change it and sell it. If you hand out a changed version, it has to be under the GPL
+too, with its source. What comes from others keeps its own licence: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+**Say where it comes from.** The licence asks you to keep the copyright notice in every copy, also when you take only a larger part of the code. A link to
+[BloodPaw](https://github.com/tuancookiez-hub/bloodpaw) where your users can see it is not required, but very welcome.
 
 ## Support
 
