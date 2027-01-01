@@ -18,7 +18,7 @@ stop. It never gets in the way: clicks go straight through it.
 
 It is a very good cat. Please keep reading. Everything is fine.
 
-**[Download BloodPaw.zip](https://github.com/tuancookiez-hub/bloodpaw/releases/latest/download/BloodPaw.zip)** (1 MB, Windows 11). Unpack it and start `BloodPaw.exe`. Nothing is installed. Start it a second time to let the cat go.
+**[Download BloodPaw.zip](https://github.com/tuancookiez-hub/bloodpaw/releases/latest/download/BloodPaw.zip)** (1 MB, Windows 11 or 10). Unpack it and start `BloodPaw.exe`. Nothing is installed. Start it a second time to let the cat go.
 
 **Windows may warn you** about an unknown publisher, because the program is not signed: *More info*, then *Run anyway*. The checksum of the file is on the
 [release page](https://github.com/tuancookiez-hub/bloodpaw/releases/latest).
@@ -123,7 +123,7 @@ Settings are in `%LOCALAPPDATA%\BloodPaw\settings.txt`.
 
 <h2 id="not-done-yet"><img src="docs/assets/not-yet.webp" width="100%" alt="Not done yet"></h2>
 
-- [ ] **Other PCs.** It has run on one, with Windows 11.
+- [ ] **Other PCs.** It has run on one, with Windows 11. It also started and passed its own test on Windows Server 2022, which is close to Windows 10. Windows 10 itself was never tried.
 - [ ] **Games and films in full screen:** it should hide there. That was never tried.
 - [ ] **macOS and Linux:** not planned.
 
