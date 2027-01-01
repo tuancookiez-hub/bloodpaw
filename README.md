@@ -5,6 +5,14 @@
 </picture>
 </h1>
 
+<p align="center">
+  <a href="https://github.com/tuancookiez-hub/bloodpaw/blob/main/LICENSE"><img src="https://img.shields.io/github/license/tuancookiez-hub/bloodpaw?color=C9A227" alt="GPL 3.0 licence"></a>
+  <a href="https://blood-lang.org"><img src="https://img.shields.io/badge/written%20in-Blood-8B0000" alt="Written in Blood"></a>
+  <a href="https://github.com/tuancookiez-hub/bloodpaw/releases/latest"><img src="https://img.shields.io/github/v/release/tuancookiez-hub/bloodpaw?color=C9A227" alt="Latest release"></a>
+  <a href="https://github.com/tuancookiez-hub/bloodpaw/releases/latest"><img src="https://img.shields.io/badge/platform-Windows%2011-0078D6?logo=windows&logoColor=white" alt="Windows 11"></a>
+  <a href="https://github.com/tuancookiez-hub/bloodpaw/commits/main"><img src="https://img.shields.io/github/last-commit/tuancookiez-hub/bloodpaw/main?color=555555" alt="Last commit on main"></a>
+</p>
+
 **BloodPaw is a tiny cat that lives on your Windows desktop.** It runs after your mouse, pounces where you click, rolls along when you scroll, and falls asleep when you
 stop. It never gets in the way: clicks go straight through it.
 
